@@ -21,7 +21,7 @@ export function Header({settings,pages=[]}:{settings?:SiteSettings|null;pages?:P
   const extra=pages.filter(p=>p.showInNavigation&&p.slug?.current).map(p=>({key:p._id,href:'/p/'+p.slug!.current,label:localText(p.navigationLabel,locale)||localText(p.title,locale)}));
 
   return (
-    <header className="sticky top-0 z-50 border-b border-line bg-paper/90 backdrop-blur">
+    <header className="sticky top-0 z-50 border-b border-line bg-paper text-ink">
       <div data-ahoc-design="header-inner" className="mx-auto flex max-w-shell items-center justify-between gap-2 px-3 py-3 sm:gap-6 sm:px-10 sm:py-4">
         <div className="min-w-0 flex-1 lg:flex-none"><Logo image={settings?.websiteLogo}/></div>
 
