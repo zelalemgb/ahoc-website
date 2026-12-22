@@ -1,11 +1,11 @@
 /* eslint-disable @next/next/no-img-element */
 import { getLocale, getTranslations } from 'next-intl/server';
-import type { Image } from 'sanity';
+import type { Image } from '@/cms/types';
 import { Link } from '@/i18n/navigation';
 import { SectionHead } from './section-head';
-import { sanityFetch } from '@/sanity/lib/fetch';
-import { EVENTS_ON_VIEW_QUERY, EVENTS_UPCOMING_QUERY } from '@/sanity/lib/queries';
-import { urlForImage } from '@/sanity/lib/image';
+import { cmsFetch } from '@/cms/content';
+import { EVENTS_ON_VIEW_QUERY, EVENTS_UPCOMING_QUERY } from '@/cms/queries';
+import { urlForImage } from '@/cms/types';
 
 type CmsEvent = {
   _id: string;
@@ -20,10 +20,10 @@ export async function WhatsOn() {
   const locale = await getLocale();
   const t = await getTranslations('home.whatsOn');
 
-  // Pull live events from Sanity; on-view first, then upcoming.
+  // Pull published events from Payload; on-view first, then upcoming.
   const [onView, upcoming] = await Promise.all([
-    sanityFetch<CmsEvent[]>({ query: EVENTS_ON_VIEW_QUERY, fallback: [] }),
-    sanityFetch<CmsEvent[]>({ query: EVENTS_UPCOMING_QUERY, fallback: [] }),
+    cmsFetch<CmsEvent[]>({ query: EVENTS_ON_VIEW_QUERY, fallback: [] }),
+    cmsFetch<CmsEvent[]>({ query: EVENTS_UPCOMING_QUERY, fallback: [] }),
   ]);
   const cms = [...onView, ...upcoming].slice(0, 3);
 

@@ -1,0 +1,10 @@
+export const SITE_SETTINGS_QUERY='settings';
+export const EVENTS_ON_VIEW_QUERY='events-on-view';
+export const EVENTS_UPCOMING_QUERY='events-upcoming';
+export const EVENTS_PAST_QUERY='events-past';
+export const EVENT_BY_SLUG_QUERY='event-by-slug';
+export const EVENT_TICKETING_QUERY='event-by-slug';
+export const SPACES_QUERY='spaces';
+export const SEARCH_QUERY='search';
+export const NEWS_QUERY='stories';
+export const NEWS_BY_SLUG_QUERY='story-by-slug';

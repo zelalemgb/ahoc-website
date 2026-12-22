@@ -1,6 +1,6 @@
 import { getTranslations } from 'next-intl/server';
-import { sanityFetch } from '@/sanity/lib/fetch';
-import { SEARCH_QUERY } from '@/sanity/lib/queries';
+import { cmsFetch } from '@/cms/content';
+import { SEARCH_QUERY } from '@/cms/queries';
 import { ARTISTS } from './artists';
 import type { Locale } from '@/i18n/routing';
 
@@ -92,7 +92,7 @@ function hrefFor(hit: CmsHit): string | null {
     case 'space':
       return '/spaces';
     case 'newsPost':
-      return '/news';
+      return slug ? `/news/${slug}` : '/news';
     default:
       return null;
   }
@@ -135,7 +135,7 @@ export async function search(query: string, locale: Locale): Promise<SearchResul
   }
 
   // CMS content. Returns [] when Sanity isn't configured, so this is additive.
-  const hits = await sanityFetch<CmsHit[]>({
+  const hits = await cmsFetch<CmsHit[]>({
     query: SEARCH_QUERY,
     params: { t: `${tokens.join(' ')}*` },
     fallback: [],
@@ -147,6 +147,8 @@ export async function search(query: string, locale: Locale): Promise<SearchResul
     if (!href || !title) continue;
 
     const excerpt = pick(hit.excerpt, locale) || pick(hit.summary, locale);
+    const relevance=score(title,`${title} ${excerpt}`,tokens);
+    if(relevance===0) continue;
     scored.push({
       result: {
         id: hit._id,
@@ -156,7 +158,7 @@ export async function search(query: string, locale: Locale): Promise<SearchResul
         excerpt: excerpt || undefined,
       },
       // Sanity already filtered for relevance; rank against the title we show.
-      score: Math.max(score(title, `${title} ${excerpt}`, tokens), 30),
+      score: relevance,
     });
   }
 

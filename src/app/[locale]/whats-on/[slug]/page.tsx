@@ -1,10 +1,10 @@
 /* eslint-disable @next/next/no-img-element */
 import { notFound } from 'next/navigation';
 import { setRequestLocale } from 'next-intl/server';
-import type { Image } from 'sanity';
-import { sanityFetch } from '@/sanity/lib/fetch';
-import { EVENT_TICKETING_QUERY } from '@/sanity/lib/queries';
-import { urlForImage } from '@/sanity/lib/image';
+import type { Image } from '@/cms/types';
+import { cmsFetch } from '@/cms/content';
+import { EVENT_TICKETING_QUERY } from '@/cms/queries';
+import { urlForImage } from '@/cms/types';
 import { getSoldCounts, remaining } from '@/lib/tickets/availability';
 import { TicketPicker, type TicketTypeView } from '@/components/tickets/ticket-picker';
 
@@ -30,7 +30,7 @@ export default async function EventPage({
   const { locale, slug } = await params;
   setRequestLocale(locale);
 
-  const event = await sanityFetch<EventDoc | null>({
+  const event = await cmsFetch<EventDoc | null>({
     query: EVENT_TICKETING_QUERY,
     params: { slug },
     fallback: null,
@@ -38,10 +38,10 @@ export default async function EventPage({
   if (!event) notFound();
 
   const l = locale as 'en' | 'am';
-  const sold = event.ticketTypes?.length ? await getSoldCounts(event._id) : {};
+  const sold = process.env.AHOC_STAFF_STAGE_LOCK !== 'true' && event.ticketTypes?.length ? await getSoldCounts(event._id) : {};
   const title = event.title?.[l] ?? event.title?.en ?? '';
 
-  const ticketTypes: TicketTypeView[] = (event.ticketTypes ?? []).map((t) => ({
+  const ticketTypes: TicketTypeView[] = (process.env.AHOC_STAFF_STAGE_LOCK === 'true' ? [] : event.ticketTypes ?? []).map((t) => ({
     key: t._key,
     name: t.name?.[l] ?? t.name?.en ?? 'Ticket',
     price: t.price ?? 0,

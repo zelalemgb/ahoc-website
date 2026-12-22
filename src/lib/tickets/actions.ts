@@ -3,8 +3,8 @@
 import { z } from 'zod';
 import { db, isDbConfigured } from '@/db';
 import { orders, orderItems } from '@/db/schema';
-import { sanityFetch } from '@/sanity/lib/fetch';
-import { EVENT_TICKETING_QUERY } from '@/sanity/lib/queries';
+import { cmsFetch } from '@/cms/content';
+import { EVENT_TICKETING_QUERY } from '@/cms/queries';
 import { getGateway } from '@/lib/payments';
 import { orderReference } from '@/lib/ids';
 import { getSoldCounts, remaining } from './availability';
@@ -42,13 +42,14 @@ export type OrderResult =
  * are minted by the webhook after verification (see fulfilPaidOrder).
  */
 export async function createTicketOrder(input: unknown): Promise<OrderResult> {
+  if (process.env.AHOC_STAFF_STAGE_LOCK === 'true') return {ok:false,error:'Ticketing is disabled on the staff preview.'};
   const parsed = InputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: 'Invalid request.' };
   const { slug, email, name, locale, items } = parsed.data;
 
   if (!isDbConfigured) return { ok: false, error: 'Ticketing is not available yet.' };
 
-  const event = await sanityFetch<EventDoc | null>({
+  const event = await cmsFetch<EventDoc | null>({
     query: EVENT_TICKETING_QUERY,
     params: { slug },
     fallback: null,

@@ -1,16 +1,16 @@
 import { setRequestLocale, getTranslations } from 'next-intl/server';
 import { PageShell } from '@/components/layout/page-shell';
 import { Link } from '@/i18n/navigation';
-import { sanityFetch } from '@/sanity/lib/fetch';
-import { EVENTS_ON_VIEW_QUERY, EVENTS_UPCOMING_QUERY, EVENTS_PAST_QUERY } from '@/sanity/lib/queries';
-import type { Image } from 'sanity';
-import { urlForImage } from '@/sanity/lib/image';
+import { cmsFetch } from '@/cms/content';
+import { EVENTS_ON_VIEW_QUERY, EVENTS_UPCOMING_QUERY, EVENTS_PAST_QUERY } from '@/cms/queries';
+import type { Image } from '@/cms/types';
+import { urlForImage } from '@/cms/types';
 
 type Item = {_id:string;title?:{en?:string;am?:string};slug?:{current?:string};startDate?:string;endDate?:string;image?:Image};
 export default async function WhatsOnPage({params}:{params:Promise<{locale:string}>}) {
   const {locale}=await params; setRequestLocale(locale);
   const t=await getTranslations('nav');
-  const [on,upcoming,past]=await Promise.all([EVENTS_ON_VIEW_QUERY,EVENTS_UPCOMING_QUERY,EVENTS_PAST_QUERY].map(query=>sanityFetch<Item[]>({query,fallback:[]})));
+  const [on,upcoming,past]=await Promise.all([EVENTS_ON_VIEW_QUERY,EVENTS_UPCOMING_QUERY,EVENTS_PAST_QUERY].map(query=>cmsFetch<Item[]>({query,fallback:[]})));
   const am=locale==='am';
   return <PageShell eyebrow={am?'የዝግጅት መርሐ ግብር':'Calendar'} title={t('whatsOn')} wide>
     {[[am?'አሁን በመካሄድ ላይ':'On view',on],[am?'መጪ ዝግጅቶች':'Upcoming',upcoming],[am?'ያለፉ ዝግጅቶች':'Past events',past]].map(([label,items])=>(

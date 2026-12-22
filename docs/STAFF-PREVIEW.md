@@ -1,11 +1,16 @@
-# Staff workspace preview
+# AHOC private staff preview (Payload CMS)
 
-The new route is `/admin`. It uses the existing website and Sanity Studio. It is **not** a production identity system or an enabled agent service.
+The /admin route redirects to the self-hosted Payload CMS at /cms. Use a separate DigitalOcean App Platform application attached to its dedicated PostgreSQL database. Keep public main and the live site unchanged.
 
-1. Use a separate staging deployment/hostname and Sanity staging dataset; register staging origin in Sanity CORS. Keep the public holding page and production data unchanged. Do not configure staging with payment or production database credentials. Set AHOC_STAFF_STAGE_LOCK=true only on the separate staging app; anonymous page/Studio requests are redirected to /admin and API requests rejected. Public static assets are intentionally not protected. A private site does not make a public Sanity dataset private: use a private staging dataset for nonpublic editorial materials, or only fictional/public-safe records.
-2. Configure AHOC_ADMIN_DEMO_USER, AHOC_ADMIN_DEMO_PASSWORD (random strong value), and AHOC_ADMIN_SESSION_SECRET (at least 32 random characters) **only in staging**. Without those variables the route cannot sign in. Do not commit secret values.
-3. Staff sign in to the demo workspace; Sanity Studio still requires its own authorized account. Embed Studio or open it in a separate tab. The site preview renders **published staging content**, not unpublished draft state. Refresh after publishing. For public use replace demo login with individual authenticated accounts, roles, revocation, brute-force controls and audit history.
-4. In Site Settings, set the homepage hero image and optional homepage events/spaces and Stories navigation switches. Create Events and News/Stories using existing schemas. Approval and access follow Studio's configured roles. Verify all toggles and create/edit/remove a fictional event and story in staging prior to public publish.
-5. Agent chat is deliberately disabled until a separate isolated runner, limited provider credentials, user-scoped authenticated API, credit enforcement and approved preview deployment flow exist. No provider calls or charges are made by the current implementation.
+## Deployment
+- Node 22.23.5+ in the supported Node 22 series (or supported 24/26).
+- npm ci and npm run build; start the isolated app with npm run start:stage.
+- AHOC_STAFF_STAGE_LOCK=true, COMING_SOON=false, DATABASE_URL bound to the isolated database only; AHOC_ADMIN_SESSION_SECRET (or PAYLOAD_SECRET) is a strong server-only value. Configure AHOC_ADMIN_DEMO_PASSWORD in staging only; on an empty database the CMS seeds preview@ahoc.local as publisher.
+- start:stage applies the checked-in Payload schema migration before running Next.js. Never run the staging migration against the production ticketing database.
+- Media files are stored in staging PostgreSQL, capped at 3 MB each. This is a temporary evaluation solution, not a production media backend. Budget and configure durable object storage before expanding uploads.
+- The site preview requires the same staff account as the CMS; published pages use Payload Local API only. Edits and uploads do not require a separate SaaS login. Drafts remain unpublished; preview renders the current staging-published revision. The staging site has no production publish connection.
+- Owners administer individual accounts; editors draft; publishers can publish. The initial shared publisher is for a demonstration only, not a permanent staff identity.
+- Legacy payment and ticket APIs are disabled on staging. The coding agent provider selector and $10 allocation are UI placeholders; no API keys, agent calls, credit balances or actual production publishing are enabled yet.
 
-Development: `npm ci`, `npm run typecheck`, `npm run dev` then visit `http://localhost:3000/admin`. Agent credentials are not needed for ordinary CMS use. Test login with invalid credential, correct demo login, logout, expired or altered session, private staging access, and both locales.
+## Test before sharing
+Anonymous access cannot view private site or media; bad credentials are rejected; staff login works; event, story and hero draft/publish/restore work; page preview updates; permissions enforce owner/publisher/edit roles; media survives a service restart. Do not present the agent or public launch as enabled.

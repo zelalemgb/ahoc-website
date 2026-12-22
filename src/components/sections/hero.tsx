@@ -1,10 +1,10 @@
 /* eslint-disable @next/next/no-img-element */
 import { getLocale, getTranslations } from 'next-intl/server';
-import type { Image } from 'sanity';
+import type { Image } from '@/cms/types';
 import { ButtonLink } from '@/components/ui/button';
-import { sanityFetch } from '@/sanity/lib/fetch';
-import { urlForImage } from '@/sanity/lib/image';
-import { SITE_SETTINGS_QUERY, EVENTS_ON_VIEW_QUERY, EVENTS_UPCOMING_QUERY } from '@/sanity/lib/queries';
+import { cmsFetch } from '@/cms/content';
+import { urlForImage } from '@/cms/types';
+import { SITE_SETTINGS_QUERY, EVENTS_ON_VIEW_QUERY, EVENTS_UPCOMING_QUERY } from '@/cms/queries';
 
 type CmsEvent = {
   _id: string;
@@ -34,9 +34,9 @@ export async function Hero() {
   const t = await getTranslations('home');
 
   const [onView, upcoming, settings] = await Promise.all([
-    sanityFetch<CmsEvent[]>({ query: EVENTS_ON_VIEW_QUERY, fallback: [] }),
-    sanityFetch<CmsEvent[]>({ query: EVENTS_UPCOMING_QUERY, fallback: [] }),
-    sanityFetch<{homepageHero?: Image & {alt?: string}} | null>({query: SITE_SETTINGS_QUERY, fallback: null}),
+    cmsFetch<CmsEvent[]>({ query: EVENTS_ON_VIEW_QUERY, fallback: [] }),
+    cmsFetch<CmsEvent[]>({ query: EVENTS_UPCOMING_QUERY, fallback: [] }),
+    cmsFetch<{homepageHero?: Image & {alt?: string}} | null>({query: SITE_SETTINGS_QUERY, fallback: null}),
   ]);
   const featured: CmsEvent | undefined = onView[0] ?? upcoming[0];
 

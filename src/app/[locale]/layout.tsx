@@ -1,13 +1,13 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { NextIntlClientProvider } from 'next-intl';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Archivo, Archivo_Black, Noto_Sans_Ethiopic } from 'next/font/google';
 import { routing, isValidLocale } from '@/i18n/routing';
 import { Header } from '@/components/layout/header';
-import { sanityFetch } from '@/sanity/lib/fetch';
-import { SITE_SETTINGS_QUERY } from '@/sanity/lib/queries';
+import { cmsUser, cmsReady, cmsFetch } from '@/cms/content';
+import { SITE_SETTINGS_QUERY } from '@/cms/queries';
 import { Footer } from '@/components/layout/footer';
 
 const sans = Archivo({
@@ -33,6 +33,8 @@ const ethiopic = Noto_Sans_Ethiopic({
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
 }
+
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({
   params,
@@ -67,11 +69,12 @@ export default async function LocaleLayout({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
+  if (process.env.AHOC_STAFF_STAGE_LOCK==='true' && (!cmsReady() || !await cmsUser())) redirect('/cms/login');
   if (!isValidLocale(locale)) {
     notFound();
   }
   setRequestLocale(locale);
-  const settings = await sanityFetch<{showStoriesNavigation?: boolean} | null>({query: SITE_SETTINGS_QUERY, fallback: null});
+  const settings = await cmsFetch<{showStoriesNavigation?: boolean} | null>({query: SITE_SETTINGS_QUERY, fallback: null});
 
   return (
     <html
