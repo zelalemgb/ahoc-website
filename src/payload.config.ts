@@ -89,12 +89,21 @@ const siteSettings:GlobalConfig={slug:'website-settings',label:'Homepage and fea
  {name:'showStoriesNavigation',label:'Show Stories link',type:'checkbox',defaultValue:false},
  urlField('instagramUrl','Instagram profile'),urlField('facebookUrl','Facebook profile'),urlField('youtubeUrl','YouTube channel'),urlField('palaceMuseumUrl','Palace Museum admission information')
 ]};
+// Native forms report their own dirty state to the section manager. Keep the
+// existing native data model, save/preview/version actions and access rules.
+const embeddedStateComponent='/cms/EmbeddedEditorState#EmbeddedEditorState';
+const withSectionState=(collection:CollectionConfig):CollectionConfig=>({
+ ...collection,admin:{...collection.admin,components:{...collection.admin?.components,edit:{...collection.admin?.components?.edit,beforeDocumentControls:[...(collection.admin?.components?.edit?.beforeDocumentControls??[]),embeddedStateComponent]}}}
+});
+const settingsWithSectionState:GlobalConfig={
+ ...siteSettings,admin:{...siteSettings.admin,components:{...siteSettings.admin?.components,elements:{...siteSettings.admin?.components?.elements,beforeDocumentControls:[...(siteSettings.admin?.components?.elements?.beforeDocumentControls??[]),embeddedStateComponent]}}}
+};
 const dbURL=(process.env.AHOC_STAFF_STAGE_LOCK==='true'?(process.env.AHOC_CMS_DATABASE_URL||process.env.DATABASE_URL):undefined)||'postgres://placeholder:placeholder@localhost:5432/placeholder';
 export default buildConfig({
  routes:{admin:'/cms',api:'/api/cms'},
  admin:{user:'users',importMap:{baseDir:dirname,importMapFile:path.resolve(dirname,'app/(payload)/cms/importMap.js')},meta:{titleSuffix:' · AHOC Staff',robots:'noindex, nofollow'},
  components:{beforeDashboard:['/cms/Workspace#Workspace']}},
- collections:[users,events,stories,artists,spaces,pages,media,siteCopy],globals:[siteSettings],
+ collections:[users,...[events,stories,artists,spaces,pages,media,siteCopy].map(withSectionState)],globals:[settingsWithSectionState],
  localization:{locales:[{label:'English',code:'en'},{label:'Amharic',code:'am'}],defaultLocale:'en',fallback:true},
  editor:lexicalEditor(),sharp,
  secret:process.env.PAYLOAD_SECRET||process.env.AHOC_ADMIN_SESSION_SECRET||'',

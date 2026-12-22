@@ -12,7 +12,7 @@ async function post(body:Record<string,unknown>){
  const r=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  return r.json();
 }
-export function DesignReleasePanel({jobId,autoPreviewJobId,onCandidatePreview,onPublished,onStatus,resetKey}:{jobId?:string;autoPreviewJobId?:string;resetKey?:string|null;onCandidatePreview?:(active:boolean)=>void;onStatus?:(label:string)=>void;onPublished:()=>void}){
+export function DesignReleasePanel({jobId,autoPreviewJobId,onCandidatePreview,onPublished,onClosed,onStatus,resetKey}:{jobId?:string;autoPreviewJobId?:string;resetKey?:string|null;onCandidatePreview?:(active:boolean)=>void;onClosed?:()=>void;onStatus?:(label:string)=>void;onPublished:()=>void}){
  const [data,setData]=useState<ReleaseState|null>(null),[candidate,setCandidate]=useState<Candidate|null>(null);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[announced,setAnnounced]=useState(''),[retryable,setRetryable]=useState(false);
  const [started,setStarted]=useState(false),[view,setView]=useState<View>('en-desktop'),[epoch,setEpoch]=useState(0);
@@ -63,7 +63,7 @@ export function DesignReleasePanel({jobId,autoPreviewJobId,onCandidatePreview,on
         resetPreview();setCandidate(d.candidate);setAnnounced(d.candidate.state==='published'?'This candidate was already released.':'Validated design candidate saved. It is not published.');
       }else if(body.action==='preview'){
         activatePreview();
-      }else if(body.action==='clear'){resetPreview();setAnnounced('Preview closed. Your saved design remains unpublished.');onStatus?.('Published website · saved design available');}
+      }else if(body.action==='clear'){resetPreview();setAnnounced('Preview closed. Your saved design remains unpublished.');onStatus?.('Published website · saved design available');onClosed?.();}
       else if(body.action==='publish'){
         resetPreview();await refresh();onPublished();setAnnounced('Reviewed design revision published. Previous revision can be restored by a new reviewed release.');
       }
@@ -82,7 +82,7 @@ export function DesignReleasePanel({jobId,autoPreviewJobId,onCandidatePreview,on
      const valid=Boolean(doc&&doc.documentElement.lang===view.slice(0,2)&&doc.querySelector('main')
       &&style?.getAttribute('data-design-viewport')===view.split('-')[1]&&style?.getAttribute('data-design-candidate')==='true'&&style.getAttribute('data-design-revision')===candidate.id
       &&style.getAttribute('data-design-digest')===candidate.digest&&Math.abs(width-expectedWidth)<3);
-     setLoaded(valid);if(valid){setError('');setAnnounced('Private design preview ready. Review all four views before publishing.');onStatus?.('Unpublished design preview ready');}else{setError('The preview did not load correctly. Open a fresh preview; nothing has been published.');onStatus?.('Preview failed to load · nothing published');}
+     setLoaded(valid);if(valid){setError('');setAnnounced('Private design preview ready. Review all four views before publishing.');onStatus?.('Unpublished design preview ready · published content only');}else{setError('The preview did not load correctly. Open a fresh preview; nothing has been published.');onStatus?.('Preview failed to load · nothing published');}
    }catch{setLoaded(false);setError('Could not verify the preview. Nothing has been published.');onStatus?.('Preview could not be verified');}
  }
  function changeView(next:View){setView(next);setLoaded(false);setError('');}
@@ -94,7 +94,7 @@ export function DesignReleasePanel({jobId,autoPreviewJobId,onCandidatePreview,on
  }
  async function publish(){
    if(!candidate||reviewed.length!==4||!started||!loaded)return;
-   if(!window.confirm('Publish this exact reviewed website design? It replaces the current active visual settings, including the public website when public launch is enabled. No source code or infrastructure is deployed.'))return;
+   if(!window.confirm('Publish this reviewed design only? Unpublished content drafts are not included. The current active visual settings will change, including on the public website if launched.'))return;
    await perform({action:'publish',id:candidate.id,digest:candidate.digest,reviewed});
  }
  if(!data&&!error&&!busy&&!candidate&&!announced)return null;
@@ -107,6 +107,7 @@ export function DesignReleasePanel({jobId,autoPreviewJobId,onCandidatePreview,on
     <p><strong>Saved design</strong> · Not published</p>
     <details><summary>{candidate.changes.length} design changes</summary><ul>{candidate.changes.map(x=><li key={x.token}>{x.token.replace(/-/g,' ').replace(/^hero /,'Homepage hero ')}: {x.before}px → {x.after}px</li>)}</ul></details>
     {!started?<div><button disabled={busy} onClick={()=>perform({action:'preview',id:candidate.id,digest:candidate.digest})}>Open saved design preview</button></div>:<>
+      <p style={{fontSize:13,margin:0,padding:'8px 10px',border:'1px solid var(--theme-elevation-200)',borderRadius:8}}><strong>Design-only preview.</strong> This uses the published website content. Separate content drafts stay saved and are not included or approved with the design. Close the design preview or choose Return to saved content draft to continue editing content.</p>
       <p role="status" style={{fontSize:13,margin:0}}>{reviewed.length}/4 views reviewed · English and Amharic, desktop and mobile. Preview expires after 15 minutes.</p>
       <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{views.map(v=><button type="button" key={v} aria-pressed={v===view} disabled={busy} onClick={()=>changeView(v)}>{labels[v]}{reviewed.includes(v)?' · reviewed':''}</button>)}</div>
       <div ref={frameBox} style={{width:'100%',overflow:'hidden',border:'1px solid var(--theme-elevation-150)',borderRadius:9,background:'#eee',display:'flex',justifyContent:'center'}}>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {contentSections,contentLabel,matchesCopy,editorUrl,type ContentCollection,type ContentLocale} from './section-map';
 import './section-editor.css';
 
@@ -50,6 +50,7 @@ export function SectionEditor({active,onClose,returnButtonRef}:{active:boolean;o
  const [error,setError]=useState('');
  const [refresh,setRefresh]=useState(0);
  const [selected,setSelected]=useState<{url:string;label:string}|null>(null);
+ const editorFrame=useRef<HTMLIFrameElement>(null);
  const section=contentSections.find(s=>s.id===sectionId)!;
  const reload=useCallback(()=>setRefresh(n=>n+1),[]);
  // The dashboard only reads; all edits go through Payload's original forms,
@@ -72,7 +73,17 @@ export function SectionEditor({active,onClose,returnButtonRef}:{active:boolean;o
   load().catch(e=>{if(!signal.aborted)setError(e instanceof Error?e.message:'Content could not be loaded.')});
   return()=>controller.abort();
  },[active,locale,section,refresh]);
- function mayLeave(){return !selected||window.confirm('Leave this editor? Save or publish your changes first. Unsaved changes will be lost.')}
+ function mayLeave(){
+  if(!selected)return true;
+  // Read the native, same-origin form marker synchronously. Do not guess
+  // from whether a document is Draft; a saved draft is not an unsaved edit.
+  let state:string|null=null;
+  try{state=editorFrame.current?.contentDocument?.querySelector('[data-ahoc-editor-state]')?.getAttribute('data-ahoc-editor-state')??null}catch{/* fail safely */}
+  if(state==='clean')return true;
+  if(state==='dirty')return window.confirm('Leave this editor? Your unsaved changes will be lost. Save Draft first to keep them.');
+  if(state==='saving'){window.alert('The editor is saving. Wait for it to finish before leaving.');return false;}
+  return window.confirm('The editor is still loading or its edit status is unavailable. Leave anyway?');
+ }
  function chooseSection(id:string){if(id===sectionId||!mayLeave())return;setSelected(null);setSectionId(id)}
  function chooseLocale(value:ContentLocale){if(value===locale||!mayLeave())return;setSelected(null);setLocale(value)}
  function edit(collection:ContentCollection,id:number|'create',label:string){
@@ -110,7 +121,7 @@ export function SectionEditor({active,onClose,returnButtonRef}:{active:boolean;o
     })}
    </div>
    <div className="ahoc-content-edit">
-    {selected?<><div className="ahoc-content-edit-heading"><strong>{selected.label}</strong><a href={selected.url} target="_blank" rel="noreferrer">Open full editor ↗</a><button onClick={()=>{if(mayLeave()){setSelected(null);reload()}}}>Close editor</button></div><p>Save Draft to keep changes private; Preview and Publish in the editor. Refresh content to update the list after saving.</p><iframe key={selected.url} src={selected.url} title="Section record editor" /></>:<div className="ahoc-content-empty"><h3>Select a record to edit</h3><p>Your existing text, images, drafts and publishing controls are available here without the agent.</p></div>}
+    {selected?<><div className="ahoc-content-edit-heading"><strong>{selected.label}</strong><a href={selected.url} target="_blank" rel="noreferrer">Open full editor ↗</a><button onClick={()=>{if(mayLeave()){setSelected(null);reload()}}}>Close editor</button></div><p>Save Draft to keep changes private; Preview and Publish in the editor. Refresh content to update the list after saving.</p><iframe ref={editorFrame} key={selected.url} src={selected.url} title="Section record editor" /></>:<div className="ahoc-content-empty"><h3>Select a record to edit</h3><p>Your existing text, images, drafts and publishing controls are available here without the agent.</p></div>}
    </div>
   </div>
  </section>
