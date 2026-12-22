@@ -1,6 +1,7 @@
 import config from '@payload-config';
 import '@payloadcms/next/css';
 import './ahoc-login.css';
+import { StaffAuthRouteFrame } from '@/cms/StaffAuthRouteFrame';
 import type { ServerFunctionClient } from 'payload';
 import { handleServerFunctions, RootLayout } from '@payloadcms/next/layouts';
 import type { ReactNode } from 'react';
@@ -14,5 +15,5 @@ const serverFunction: ServerFunctionClient = async function (args) {
 };
 export default async function Layout({children}:{children:ReactNode}){
  if(await requestSiteKind()!=='staff')notFound();
- return <RootLayout config={config} importMap={importMap} serverFunction={serverFunction}>{children}</RootLayout>;
+ return <RootLayout config={config} importMap={importMap} serverFunction={serverFunction}><StaffAuthRouteFrame/>{children}</RootLayout>;
 }
