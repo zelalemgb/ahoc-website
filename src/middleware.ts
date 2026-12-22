@@ -1,6 +1,7 @@
 import createMiddleware from 'next-intl/middleware';
 import { type NextRequest, NextResponse } from 'next/server';
 import { routing } from './i18n/routing';
+import { STAFF_COOKIE, verifyStageCookie } from './lib/admin/staging-session';
 
 const intlMiddleware = createMiddleware(routing);
 
@@ -22,15 +23,34 @@ function isPreview(req: NextRequest) {
   return PREVIEW_HOST.test(host.split(':')[0] ?? '');
 }
 
-export default function middleware(req: NextRequest) {
+export default async function middleware(req: NextRequest) {
+  const path = req.nextUrl.pathname;
+  const isAdmin = path === '/admin' || path.startsWith('/admin/');
+  const isApi = path === '/api' || path.startsWith('/api/');
+  const isStudio = path === '/studio' || path.startsWith('/studio/');
+  // Enable ONLY on a separate staging app. The public site retains its existing
+  // behaviour; staging pages, CMS route and API endpoints fail closed.
+  if (process.env.AHOC_STAFF_STAGE_LOCK === 'true' && !isAdmin) {
+    if (!await verifyStageCookie(req.cookies.get(STAFF_COOKIE)?.value)) {
+      if (isApi) return NextResponse.json({error: 'Authentication required'}, {status: 401});
+      return NextResponse.redirect(new URL('/admin', req.url));
+    }
+  }
+  if (isAdmin || isApi || isStudio) {
+    const response = NextResponse.next();
+    if (process.env.AHOC_STAFF_STAGE_LOCK === 'true') response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    return response;
+  }
   if (COMING_SOON && !isPreview(req) && !req.nextUrl.pathname.startsWith('/coming-soon')) {
     const url = req.nextUrl.clone();
     url.pathname = '/coming-soon';
     return NextResponse.rewrite(url);
   }
-  return intlMiddleware(req);
+  const response = intlMiddleware(req);
+  if (process.env.AHOC_STAFF_STAGE_LOCK === 'true') response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  return response;
 }
 
 export const config = {
-  matcher: ['/((?!api|studio|admin(?:/|$)|_next|_vercel|.*\\..*).*)'],
+  matcher: ['/((?!_next|_vercel|.*\\..*).*)'],
 };
