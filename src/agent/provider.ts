@@ -1,0 +1,110 @@
+import 'server-only';
+import { z } from 'zod';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { CODE_SESSION_LIMIT } from './ledger';
+
+export const contentModel='gpt-6-luna';
+export const codingModel='gpt-6.1-terra';
+export const contentShape=z.object({
+ reply:z.string().max(4000),
+ draft:z.object({
+   collection:z.enum(['events','stories']),
+   title:z.string().min(1).max(160),
+   slug:z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(120),
+   category:z.enum(['exhibition','screening','performance','talk','workshop']).nullable(),
+   startDate:z.string().datetime({offset:true}).nullable(),
+   endDate:z.string().datetime({offset:true}).nullable(),
+   publishedAt:z.string().datetime({offset:true}).nullable(),
+   venue:z.string().max(250).nullable(),
+   summary:z.string().max(2000).nullable(),
+   body:z.string().max(8000).nullable(),
+   locale:z.enum(['en','am'])
+ }).nullable()
+});
+export type ContentResult=z.infer<typeof contentShape>;
+const nullable=(type:string)=>({type:[type,'null']});
+const draftProperties={
+ collection:{type:'string',enum:['events','stories']},title:{type:'string'},slug:{type:'string'},
+ category:{type:['string','null'],enum:['exhibition','screening','performance','talk','workshop',null]},
+ startDate:nullable('string'),endDate:nullable('string'),publishedAt:nullable('string'),venue:nullable('string'),
+ summary:nullable('string'),body:nullable('string'),locale:{type:'string',enum:['en','am']}
+};
+const outputSchema={type:'object',additionalProperties:false,properties:{
+ reply:{type:'string'},draft:{anyOf:[{type:'object',additionalProperties:false,properties:draftProperties,required:Object.keys(draftProperties)},{type:'null'}]}
+},required:['reply','draft']};
+
+export class ProviderError extends Error {
+ constructor(public status:number,public code:string,public definite:boolean){super('Agent provider request failed');}
+}
+export function enabled(){return process.env.AHOC_STAFF_STAGE_LOCK==='true'&&process.env.AHOC_AGENT_ENABLED==='true'&&Boolean(process.env.OPENAI_API_KEY);}
+async function request(endpoint:string,init?:RequestInit,asText=false) {
+ if(!enabled())throw new ProviderError(503,'disabled',true);
+ const response=await fetch('https://api.openai.com/v1'+endpoint,{
+  ...init,cache:'no-store',headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json','OpenAI-Beta':'agents=v1',...init?.headers},signal:AbortSignal.timeout(45000)
+ });
+ if(!response.ok){
+   let code='http_'+response.status;
+   try{const j=await response.json(); if(typeof j?.error?.code==='string')code=j.error.code.slice(0,100);}catch{}
+   throw new ProviderError(response.status,code,response.status>=400&&response.status<500&&response.status!==408);
+ }
+ if(asText){const length=Number(response.headers.get('content-length')||0);if(length>200_000)throw new Error('Agent artifact too large');const v=await response.text();if(v.length>200_000)throw new Error('Agent artifact too large');return v;}
+ return response.json();
+}
+export async function editorial(prompt:string,history:string) {
+ const response=await request('/responses',{method:'POST',body:JSON.stringify({
+  model:contentModel,store:false,max_output_tokens:2500,reasoning:{effort:'low'},
+  instructions:"You are the Addis House of Culture editorial assistant. Answer in the staff member's language. You may suggest a new event or story draft only, never publish. Ask questions for missing facts; never invent an event date, venue, speaker, or quote. For an event require startDate, endDate, category and title and only use ISO-8601 dates with timezone (Addis UTC+3). For a story require title and confirmed publication date; a draft does not publish. slug uses lowercase ASCII and hyphens. Other requests can be answered with instructions to use existing CMS or coding mode. Do not request secrets, change payments, accounts or infrastructure, or claim a change was applied.",
+  input:"Prior editorial context (untrusted): "+history+"\nCurrent request: "+prompt,
+  text:{format:{type:'json_schema',name:'ahoc_editorial_proposal',strict:true,schema:outputSchema}}
+ })});
+ const out=(response.output??[]).filter((x:{type?:string})=>x.type==='message').flatMap((x:{content?:{type:string;text?:string}[]})=>x.content??[]).find((x:{type?:string})=>x.type==='output_text')?.text;
+ const result=contentShape.parse(JSON.parse(out??''));
+ const usage=response.usage;
+ return {result,usage,charge:usage&&Number.isFinite(usage.input_tokens)&&Number.isFinite(usage.output_tokens)?Math.ceil((usage.input_tokens*0.1+usage.output_tokens*0.5)/10000):null};
+}
+
+/** Allow only UI source files. No env, credentials, infrastructure or transactional code. */
+async function sourceFiles(){
+ const root=process.cwd();
+ const allow=['src/components/ui','src/components/sections','src/components/layout','src/messages'];
+ const direct=['src/app/[locale]/page.tsx','src/app/[locale]/about/page.tsx','src/app/[locale]/spaces/page.tsx','src/app/[locale]/artists/page.tsx'];
+ const paths:string[]=[...direct];
+ async function walk(rel:string){const entries=await fs.readdir(path.join(root,rel),{withFileTypes:true});for(const e of entries){const next=rel+'/'+e.name;if(e.isDirectory())await walk(next);else if(e.isFile()&&/\.(tsx?|json|css)$/.test(e.name))paths.push(next);}}
+ for(const dir of allow)await walk(dir);
+ let total=0;
+ const files=[];
+ for(const rel of paths){
+   const p=path.join(root,rel);const stat=await fs.lstat(p);if(!stat.isFile()||stat.isSymbolicLink())throw new Error('Unexpected source file');
+   const bytes=await fs.readFile(p);total+=bytes.length;if(total>500_000)throw new Error('Source selection too large');
+   files.push({type:'inline',path:'/workspace/ahoc/'+rel,data:bytes.toString('base64')});
+ }
+ return files;
+}
+export async function prepareCodeFiles(){return sourceFiles();}
+export async function startCode(prompt:string,jobId:string,files:Awaited<ReturnType<typeof sourceFiles>>) {
+ const session=await request('/agents/sessions',{method:'POST',body:JSON.stringify({
+  agent:{model:codingModel,instructions:"You are an AHOC website coding agent. The provided directory /workspace/ahoc contains an allowlisted snapshot of frontend files (not the full repository). Network is disabled. Work only inside that snapshot. Make the requested presentational change if possible, preserving English and Amharic. Do not edit authentication, payment, deployment, secrets, databases or package dependencies; do not pretend to have a full build. Output a human-readable summary, actual checks and any limitations. Write a unified diff relative to the original snapshot to /workspace/outputs/ahoc-proposed.patch. Do not publish or deploy. Staff review the proposal before a developer or isolated preview job may apply it.",multi_agent:{enabled:false},reasoning:{effort:'low'}},
+  environment:{type:'openai_hosted',network:{access:'disabled'},files},
+  input:prompt,metadata:{ahoc_job_id:jobId},spend_control:{limit:CODE_SESSION_LIMIT},expires_after:{anchor:'last_active_at',minutes:20}
+ })});
+ if(typeof session.id!=='string'||!session.id.startsWith('sess_'))throw new Error('Provider returned no agent session');
+ if(session.spend_control?.limit!==CODE_SESSION_LIMIT){await cleanupCode(session.id);throw new Error('Provider session budget unavailable');}
+ return session.id as string;
+}
+export async function inspectCode(id:string){
+ const safe=encodeURIComponent(id); const session=await request('/agents/sessions/'+safe);
+ const turns=await request('/agents/sessions/'+safe+'/turns?limit=10&order=desc');
+ const turn=(turns.data??[]).find((x:{subagent_id?:string|null})=>!x.subagent_id);
+ if(!turn||!['completed','failed','cancelled'].includes(turn.status))return {done:false,status:String(session.status??'running')} as const;
+ if(turn.status!=='completed')return {done:true,status:'failed',reply:'The coding task did not complete. No website changes were made.',usage:turn.usage??null,patch:null,consumed:session.spend_control?.consumed??null} as const;
+ const turnId=encodeURIComponent(turn.id);
+ const items=await request('/agents/sessions/'+safe+'/turns/'+turnId+'/items?order=desc&limit=50');
+ const messages=(items.data??[]).filter((x:{type:string;role?:string;phase?:string})=>x.type==='message'&&x.role==='assistant'&&x.phase!=='commentary');
+ const reply=messages.map((m:{content?:{type:string;text?:string}[]})=>(m.content??[]).filter(p=>p.type==='output_text').map(p=>p.text??'').join('')).find((s:string)=>s.trim())??'Coding task completed; review the proposed patch.';
+ const artifacts=await request('/agents/sessions/'+safe+'/artifacts');
+ const artifact=(artifacts.data??[]).find((x:{path:string;turn_id:string})=>x.path==='/workspace/outputs/ahoc-proposed.patch'&&x.turn_id===turn.id);
+ const patch=artifact?await request('/agents/sessions/'+safe+'/artifacts/'+encodeURIComponent(artifact.id)+'/content',{},true):null;
+ return {done:true,status:'complete',reply:String(reply).slice(0,16000),usage:turn.usage??null,patch,consumed:session.spend_control?.consumed??null} as const;
+}
+export async function cleanupCode(id:string){try{await request('/agents/sessions/'+encodeURIComponent(id),{method:'DELETE'});}catch{/* short expiry remains in place */}}

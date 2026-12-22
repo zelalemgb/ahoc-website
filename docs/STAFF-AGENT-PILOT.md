@@ -1,0 +1,16 @@
+# AHOC staff agent pilot
+
+Use only the isolated AHOC staging app with the dedicated project credential. Ordinary CMS features require no AI credits.
+
+## Workflow and cost controls
+
+- Editorial mode uses GPT-6 Luna (Responses API) for low-cost structured events and stories. The assistant returns the text and a proposal; staff must select **Save as CMS draft**, inspect in Payload, then use the existing publish permission. It cannot publish, edit payment systems or invent missing event facts. Prompts and limited conversational context are sent to the API.
+- Coding mode uses the managed Codex harness (OpenAI Agents API, GPT-6.1 Terra). Only allowlisted frontend files are passed into an ephemeral, network-disabled hosted sandbox. This is not a clone of production infrastructure. The service key, DB credentials, CMS content and payment secrets are never provided to the sandbox. It returns a patch and test limitations; there is no automatic patch execution, GitHub access, deployment, merge or live layout preview in this pilot.
+- User wallets receive an initial 1,000 cents allowance when first initialized. Postgres locks the wallet for each reservation and prevents concurrent paid requests for the same account. Editorial reservations are two cents and settle from token usage, rounded to cents. Coding sessions have a 25 cent best-effort provider spending limit and a 50 cent conservative allowance hold, pending reconciliation of final provider and container costs. The provider's project/key spending cap is a separate account safeguard, not instantaneous. An unknown provider outcome retains its reservation and blocks subsequent paid requests until reconciled. No automatic API retries.
+- Coding proposals can take time; a persisted session ID permits status polling after refreshing the dashboard. On a terminal outcome output and usage are stored and cleanup attempted; the short session expiration is a separate backstop.
+- Server accepts paid requests only with AHOC_STAFF_STAGE_LOCK=true, AHOC_AGENT_ENABLED=true and an encrypted runtime OPENAI_API_KEY. No secret in browser JS, build-time environment or repository. POST requests require authenticated staff and same origin. The user account is derived from the CMS session, not the client.
+- The 30-day, $10/month staging service account credential was created under the organization's AHOC Website Agent project. The provider limit can be exceeded by in-flight work, so keep the per-account reservations, one active job, no multi-agent delegation, and narrow context. Never automatically top up or run on the public website.
+
+## Tests and release gate
+
+Test with a deterministic mocked provider first: invalid/anonymous request, editorial proposal, debit, review and create draft without publishing, coding sandbox configuration and patch retrieval, account isolation, insufficient credits, uncertain spend, stored session recovery. Verify a minimal live request only after approved billing is funded. The actual provider plan and model availability must be checked on the live project. Grant additional credits through an owner-controlled workflow after explicit authorization. Full rendered code previews, automated tests on the full repository, human-controlled staging publication, and switching to other coding providers are subsequent work, not enabled in this release.

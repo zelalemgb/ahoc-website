@@ -1,7 +1,72 @@
 'use client';
-import { useState } from 'react';
+
+import { useEffect, useState } from 'react';
+
+type Draft={collection:'events'|'stories';title:string;slug:string;category:string|null;startDate:string|null;endDate:string|null;publishedAt:string|null;venue:string|null;summary:string|null;body:string|null;locale:string};
+type Result={reply?:string;draft?:Draft|null;patch?:string|null;draftUrl?:string;chargeNote?:string};
+type Job={id:string;state:string;result?:Result;error?:string;chargedCents?:number};
+const api='/api/cms/agent';
+async function call(payload:Record<string,unknown>) {
+ const response=await fetch(api,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+ return response.json();
+}
 export function Workspace() {
- const [page,setPage]=useState('/en');const [rev,setRev]=useState(0);const [provider,setProvider]=useState('codex');const [request,setRequest]=useState('');
+ const [page,setPage]=useState('/en'),[rev,setRev]=useState(0);
+ const [mode,setMode]=useState<'content'|'code'>('content'),[request,setRequest]=useState('');
+ const [wallet,setWallet]=useState<{enabled:boolean;balanceCents:number;contentReserve:number;codeReserve:number}|null>(null);
+ const [current,setCurrent]=useState<Job|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [history,setHistory]=useState<{prompt:string;reply:string}[]>([]);
+ useEffect(()=>{
+   let active=true;
+   fetch(api,{credentials:'same-origin',cache:'no-store'}).then(r=>r.json()).then(d=>{
+    if(!active)return;
+    if(typeof d.balanceCents==='number'){setWallet(d);if(d.recent)setCurrent({...d.recent,chargedCents:d.recent.charged_cents});}
+   }).catch(()=>{if(active)setError('Agent availability cannot be checked. CMS editing still works.');});
+   return ()=>{active=false};
+ },[]);
+ useEffect(()=>{
+   if(!current||!['running','starting'].includes(current.state))return;
+   let active=true;let timer:ReturnType<typeof setTimeout>;
+   async function poll(){
+     try{
+       const d=await call({action:'poll',id:current!.id});
+       if(!active)return;
+       if(typeof d.balanceCents==='number')setWallet(w=>w?{...w,balanceCents:d.balanceCents}:w);
+       if(d.error&&!d.state){setError(d.error);timer=setTimeout(poll,7000);return;}
+       setCurrent(d);
+       if(d.state==='running'||d.state==='starting')timer=setTimeout(poll,5000);
+     }catch{if(active)timer=setTimeout(poll,7000);}
+   }
+   timer=setTimeout(poll,2500);return()=>{active=false;clearTimeout(timer)};
+ },[current?.id,current?.state]); // poll follows the persisted job, not the content of its response
+ const running=current?.state==='running'||current?.state==='starting';
+ const blocked=current?.state==='uncertain';
+ async function send(){
+   if(!request.trim()||busy||running||blocked)return;
+   setBusy(true);setError('');
+   const p=request.trim();
+   try{
+     const d=await call({action:'chat',mode,prompt:p,history:history.slice(-3).map(h=>h.prompt+'\n'+h.reply).join('\n').slice(-6000)});
+     if(typeof d.balanceCents==='number')setWallet(w=>w?{...w,balanceCents:d.balanceCents}:w);
+     if(d.id)setCurrent(d);
+     if(d.error)setError(d.error);
+     else{setRequest('');if(d.result?.reply)setHistory(h=>[...h,{prompt:p,reply:d.result.reply}]);}
+   }catch{setError('The request could not be confirmed. Refresh before trying again.');}
+   finally{setBusy(false);}
+ }
+ async function apply(){
+   if(!current||busy)return;
+   setBusy(true);setError('');
+   try{const d=await call({action:'apply',id:current.id});if(d.error)setError(d.error);else if(d.draftUrl)setCurrent(c=>c?{...c,state:'applied',result:{...c.result,draftUrl:d.draftUrl}}:c);}
+   catch{setError('The draft save could not be verified. Check the CMS before retrying.');}
+   finally{setBusy(false);}
+ }
+ function downloadPatch(){
+   if(!current?.result?.patch)return;
+   const url=URL.createObjectURL(new Blob([current.result.patch],{type:'text/plain'}));
+   const a=document.createElement('a');a.href=url;a.download='ahoc-proposed.patch';a.click();URL.revokeObjectURL(url);
+ }
+ const draft=current?.result?.draft;
  return <section style={{marginBottom:'24px',display:'grid',gap:'16px'}}>
   <div><h2>AHOC website workspace</h2><p>Manage events, stories, artists, images and homepage features with the CMS navigation. Published staging updates appear automatically in the website preview.</p></div>
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:'16px'}}>
@@ -10,11 +75,35 @@ export function Workspace() {
     <iframe src={page} key={rev} title="AHOC website preview" style={{border:0,width:'100%',height:'650px',background:'#f6f1e7'}}/>
    </div>
    <div style={{border:'1px solid var(--theme-elevation-150)',padding:'20px',borderRadius:'8px',display:'flex',flexDirection:'column',gap:'15px'}}>
-    <h3>Coding agent</h3><label>Provider <select value={provider} onChange={e=>setProvider(e.target.value)}><option value="codex">Codex</option><option value="claude">Claude</option></select></label>
-    <div style={{border:'1px solid var(--theme-elevation-150)',padding:'10px'}}><p>Starting credit (planned)</p><strong style={{fontSize:'24px'}}>$10.00</strong><p>No credit allocated yet. Paid requests disabled.</p></div>
-    <p>Use the CMS for everyday editing, or describe layout and feature changes here once the isolated coding agent is connected.</p>
-    <textarea rows={6} value={request} onChange={e=>setRequest(e.target.value)} placeholder="Describe a design or feature change…"/>
-    <button disabled>Send — awaiting agent service</button>
+    <h3>Website agent</h3>
+    <label>Mode <select value={mode} onChange={e=>setMode(e.target.value as 'content'|'code')} disabled={running||busy}>
+      <option value="content">Editorial assistant · OpenAI Luna</option>
+      <option value="code">Coding proposals · Managed Codex</option>
+    </select></label>
+    <div style={{border:'1px solid var(--theme-elevation-150)',padding:'10px'}}>
+      <p>Agent allowance</p><strong style={{fontSize:'24px'}}>{wallet?'$'+(wallet.balanceCents/100).toFixed(2):'Checking…'}</strong>
+      <p>{wallet?.enabled?'Paid requests are available within your allowance.':'Agent requests paused. Regular content editing is available.'}</p>
+      {wallet?.enabled&&<p>Editorial request reserves up to {(wallet.contentReserve/100).toFixed(2)} USD. Coding proposals hold {(wallet.codeReserve/100).toFixed(2)} USD; the first coding session has a conservative provider budget.</p>}
+    </div>
+    <p>{mode==='content'?'Ask for a story or event draft. The agent proposes content; you review and save it as a draft. Publishing is separate.':'Ask for a website layout or feature change. Codex edits an isolated frontend snapshot and returns a proposed patch. It cannot access production, deploy, or modify payment or account systems.'}</p>
+    <textarea rows={5} maxLength={4000} value={request} onChange={e=>setRequest(e.target.value)} placeholder={mode==='content'?'Draft an event for our film screening…':'Adjust the homepage hero layout…'} />
+    <button disabled={!wallet?.enabled||busy||running||blocked||!request.trim()} onClick={send}>{busy?'Sending…':running?'Agent working…':'Send request'}</button>
+    {error&&<p role="alert">{error}</p>}
+    {current?.state==='uncertain'&&<p role="alert">This request needs reconciliation before new paid work can start. No automatic retry.</p>}
+    {running&&<p role="status">Coding job running in its own sandbox. You can leave this page and return to check it.</p>}
+    {current?.result&&<section aria-label="Agent result" style={{display:'grid',gap:'8px',borderTop:'1px solid var(--theme-elevation-150)',paddingTop:'10px'}}>
+      <h4>Agent response</h4><p style={{whiteSpace:'pre-wrap'}}>{current.result.reply}</p>
+      {draft&&<div style={{border:'1px solid var(--theme-elevation-150)',padding:'10px'}}>
+        <strong>{draft.title}</strong><p>{draft.collection} · {draft.locale}</p>
+        {draft.startDate&&<p>{draft.startDate} to {draft.endDate}</p>}
+        {draft.venue&&<p>{draft.venue}</p>}<p>{draft.summary}</p><p style={{whiteSpace:'pre-wrap'}}>{draft.body}</p>
+        {current.state==='complete'&&<button disabled={busy} onClick={apply}>Save as CMS draft (not published)</button>}
+        {current.result.draftUrl&&<a href={current.result.draftUrl}>Open saved CMS draft for review</a>}
+      </div>}
+      {current.result.patch&&<><p>The code patch is a proposal. It has not been applied or deployed.</p><button onClick={downloadPatch}>Download proposed patch</button><details><summary>Inspect patch</summary><pre style={{maxHeight:'240px',overflow:'auto',whiteSpace:'pre-wrap'}}>{current.result.patch}</pre></details></>}
+      {typeof current.chargedCents==='number'&&<p>Allowance charged: ${(current.chargedCents/100).toFixed(2)}. {current.result.chargeNote}</p>}
+    </section>}
+    <p style={{fontSize:'12px'}}>Other coding providers can be configured later. No provider credentials are exposed to staff.</p>
    </div>
   </div>
  </section>
