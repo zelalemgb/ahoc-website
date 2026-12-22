@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {contentReviewPath,normalizeReviewPath,matchesReviewTarget} from '../src/agent/review-target.ts';
+import {contentReviewPath,normalizeReviewPath,matchesReviewTarget,matchesRenderedReview} from '../src/agent/review-target.ts';
 const hero={draftTarget:{collection:'site-copy',locale:'en' as const},textEdit:{key:'home.featured.emptyTitle'}};
 const target=contentReviewPath(hero);assert.equal(target,'/en');
 assert(matchesReviewTarget('/en','/en','job','job'));
@@ -12,3 +12,10 @@ assert.equal(normalizeReviewPath('/en/p/example?x=1'),null);
 assert.equal(contentReviewPath({draftTarget:{collection:'events',locale:'am'},draft:{slug:'fixture-event'}}),'/am/whats-on/fixture-event');
 assert.equal(contentReviewPath({draftTarget:{collection:'stories',locale:'en'},draft:{slug:'../invalid'}}),null);
 console.log('PASS exact page, locale and revision marker matching; unrelated pages and malformed paths rejected');
+
+assert(matchesRenderedReview('/en','/en','/en','job','job',false));
+assert(!matchesRenderedReview('/en','/en','/en','job','job',true));
+assert(!matchesRenderedReview('/en','/en/spaces','/en','job','job',false));
+assert(!matchesRenderedReview('/en/spaces','/en','/en','job','job',false));
+assert(!matchesRenderedReview('/am','/am','/en','job','job',false));
+console.log('PASS transition pending, URL/rendered mismatch and other locale cannot approve');

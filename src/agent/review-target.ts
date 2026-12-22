@@ -23,3 +23,10 @@ export function matchesReviewTarget(actual:string|null|undefined,expected:string
  const target=normalizeReviewPath(expected);
  return Boolean(jobId&&marker===jobId&&target&&normalizeReviewPath(actual)===target);
 }
+
+
+/** Use the rendered subtree as well as the URL: a client router can change
+ * one before the other, and a review must never become enabled in that gap. */
+export function matchesRenderedReview(actual:string|null|undefined,rendered:string|null|undefined,expected:string|null|undefined,marker:string|null|undefined,jobId:string|null|undefined,transitioning:boolean){
+ return !transitioning&&Boolean(normalizeReviewPath(actual)&&normalizeReviewPath(actual)===normalizeReviewPath(rendered))&&matchesReviewTarget(actual,expected,marker,jobId);
+}
