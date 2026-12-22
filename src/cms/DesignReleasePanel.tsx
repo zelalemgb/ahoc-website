@@ -12,9 +12,9 @@ async function post(body:Record<string,unknown>){
  const r=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  return r.json();
 }
-export function DesignReleasePanel({jobId,autoPreviewJobId,onCandidatePreview,onPublished,resetKey}:{jobId?:string;autoPreviewJobId?:string;resetKey?:string|null;onCandidatePreview?:(active:boolean)=>void;onPublished:()=>void}){
+export function DesignReleasePanel({jobId,autoPreviewJobId,onCandidatePreview,onPublished,onStatus,resetKey}:{jobId?:string;autoPreviewJobId?:string;resetKey?:string|null;onCandidatePreview?:(active:boolean)=>void;onStatus?:(label:string)=>void;onPublished:()=>void}){
  const [data,setData]=useState<ReleaseState|null>(null),[candidate,setCandidate]=useState<Candidate|null>(null);
- const [error,setError]=useState(''),[busy,setBusy]=useState(false),[announced,setAnnounced]=useState('');
+ const [error,setError]=useState(''),[busy,setBusy]=useState(false),[announced,setAnnounced]=useState(''),[retryable,setRetryable]=useState(false);
  const [started,setStarted]=useState(false),[view,setView]=useState<View>('en-desktop'),[epoch,setEpoch]=useState(0);
  const [loaded,setLoaded]=useState(false),[reviewed,setReviewed]=useState<View[]>([]);
  const [rollbackId,setRollbackId]=useState('initial-v1');
@@ -41,33 +41,33 @@ export function DesignReleasePanel({jobId,autoPreviewJobId,onCandidatePreview,on
    const key='ahoc-preview-attempt:'+autoPreviewJobId;
    try{if(sessionStorage.getItem(key))return;sessionStorage.setItem(key,'1');}catch{/* memory guard still prevents rerender duplicates */}
    attempts.current.add(autoPreviewJobId);
-   inFlight.current=true;generation.current++;resetPreview();setCandidate(null);setBusy(true);setError('');setAnnounced('Validating design change and preparing preview…');
+   inFlight.current=true;generation.current++;resetPreview();setBusy(true);setError('');setRetryable(false);setAnnounced('Checking your requested design…');onStatus?.('Checking your design before preview…');
    void (async()=>{
      try{
        const d=await post({action:'prepare-preview',jobId:autoPreviewJobId});
-       if(d.error){setError('This code patch was not previewed automatically. '+d.error);setAnnounced('');return;}
+       if(d.error){setError('I could not safely preview this design request. The published website and any earlier saved design are unchanged. Try a more specific change.');setAnnounced('');onStatus?.('Design not previewed · nothing published');return;}
        setCandidate(d.candidate);
-       if(d.previewReady){activatePreview();setAnnounced('Unpublished design preview ready. Review each view before publishing.');}
-       else {resetPreview();setAnnounced('This design was already released.');}
-     }catch{setError('Automatic preview could not be confirmed. Use Validate latest code patch to recover manually.');setAnnounced('');}
+       if(d.previewReady){activatePreview();setAnnounced('Design preview prepared. Checking the first rendered view…');onStatus?.('Loading unpublished design preview…');}
+       else {resetPreview();setAnnounced('This design was already released.');onStatus?.('This design is already published');}
+     }catch{setRetryable(true);setError('The preview could not be confirmed. Try opening this design again; this will not spend more agent credit.');setAnnounced('');onStatus?.('Preview could not be confirmed · nothing published');}
      finally{inFlight.current=false;setBusy(false);}
    })();
  },[autoPreviewJobId,busy]);
  async function perform(body:Record<string,unknown>){
    if(inFlight.current)return;
-   inFlight.current=true;generation.current++;setBusy(true);setError('');setAnnounced('');
+   inFlight.current=true;generation.current++;setBusy(true);setError('');setRetryable(false);setAnnounced('');
    try{
       const d=await post(body);
-      if(d.error){setError(d.error);return;}
-      if(body.action==='prepare'||body.action==='rollback'){
+      if(d.error){setError('This action could not be completed safely. The published website has not been changed by this action. Refresh or start a new request.');onStatus?.('Design action could not be completed');return;}
+      if(body.action==='prepare-preview'){setCandidate(d.candidate);if(d.previewReady){activatePreview();setAnnounced('Design preview prepared. Checking the first rendered view…');onStatus?.('Loading unpublished design preview…');}else{resetPreview();setAnnounced('This design was already published.');onStatus?.('Design already published');}}else if(body.action==='prepare'||body.action==='rollback'){
         resetPreview();setCandidate(d.candidate);setAnnounced(d.candidate.state==='published'?'This candidate was already released.':'Validated design candidate saved. It is not published.');
       }else if(body.action==='preview'){
         activatePreview();
-      }else if(body.action==='clear'){resetPreview();setAnnounced('Candidate preview closed.');}
+      }else if(body.action==='clear'){resetPreview();setAnnounced('Preview closed. Your saved design remains unpublished.');onStatus?.('Published website · saved design available');}
       else if(body.action==='publish'){
         resetPreview();await refresh();onPublished();setAnnounced('Reviewed design revision published. Previous revision can be restored by a new reviewed release.');
       }
-   }catch{setError('The action could not be confirmed. Refresh before attempting again.');}
+   }catch{if(body.action==='prepare-preview')setRetryable(true);setError('The action could not be confirmed. Refresh before attempting again.');}
    finally{inFlight.current=false;setBusy(false);}
  }
  function onLoad(){
@@ -82,8 +82,8 @@ export function DesignReleasePanel({jobId,autoPreviewJobId,onCandidatePreview,on
      const valid=Boolean(doc&&doc.documentElement.lang===view.slice(0,2)&&doc.querySelector('main')
       &&style?.getAttribute('data-design-viewport')===view.split('-')[1]&&style?.getAttribute('data-design-candidate')==='true'&&style.getAttribute('data-design-revision')===candidate.id
       &&style.getAttribute('data-design-digest')===candidate.digest&&Math.abs(width-expectedWidth)<3);
-     setLoaded(valid);if(!valid)setError('The exact candidate preview did not load. Open a fresh preview; no change is published.');
-   }catch{setLoaded(false);setError('Could not verify candidate preview.');}
+     setLoaded(valid);if(valid){setError('');setAnnounced('Private design preview ready. Review all four views before publishing.');onStatus?.('Unpublished design preview ready');}else{setError('The preview did not load correctly. Open a fresh preview; nothing has been published.');onStatus?.('Preview failed to load · nothing published');}
+   }catch{setLoaded(false);setError('Could not verify the preview. Nothing has been published.');onStatus?.('Preview could not be verified');}
  }
  function changeView(next:View){setView(next);setLoaded(false);setError('');}
  function markReviewed(){
@@ -98,15 +98,15 @@ export function DesignReleasePanel({jobId,autoPreviewJobId,onCandidatePreview,on
    await perform({action:'publish',id:candidate.id,digest:candidate.digest,reviewed});
  }
  if(!data&&!error&&!busy&&!candidate&&!announced)return null;
- return <section aria-label="Validated coding releases" style={{minWidth:0,display:'grid',gap:9,padding:started?0:12,borderTop:started?0:'1px solid var(--theme-elevation-150)'}}>
+ return <section aria-label="Website design previews" style={{minWidth:0,display:'grid',gap:9,padding:started?0:12,borderTop:started?0:'1px solid var(--theme-elevation-150)'}}>
   <header style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}}><h3 style={{margin:0,fontSize:16}}>{started?'Design preview':'Design releases'}</h3>{started&&<span style={{fontSize:12,borderRadius:12,padding:'4px 9px',background:'var(--theme-elevation-100)'}}>Unpublished</span>}</header>
-  {!started&&<p style={{fontSize:13,margin:0}}>Supported spacing and typography patches preview automatically. Broader code proposals can be downloaded for developer review.</p>}
-  {jobId&&!started&&<div><button disabled={busy} onClick={()=>perform({action:'prepare',jobId})}>Validate latest code patch for a design release</button></div>}
+  {!started&&<p style={{fontSize:13,margin:0}}>Your requested design is checked and previewed automatically. Some layouts and colours are not yet supported. Nothing changes on the published website until you approve.</p>}
+  {jobId&&!started&&retryable&&<div><button disabled={busy} onClick={()=>perform({action:'prepare-preview',jobId})}>Try opening this design again</button></div>}
   {error&&<p role="alert">{error}</p>}{announced&&<p role="status">{announced}</p>}
   {candidate&&candidate.state==='pending'&&<>
-    <p><strong>{candidate.source}</strong> · Review candidate {candidate.digest.slice(0,12)}</p>
-    <details><summary>{candidate.changes.length} design changes</summary><ul>{candidate.changes.map(x=><li key={x.token}>{x.token.replace(/-/g,' ')}: {x.before}px → {x.after}px</li>)}</ul></details>
-    {!started?<div><button disabled={busy} onClick={()=>perform({action:'preview',id:candidate.id,digest:candidate.digest})}>Open exact design preview</button></div>:<>
+    <p><strong>Saved design</strong> · Not published</p>
+    <details><summary>{candidate.changes.length} design changes</summary><ul>{candidate.changes.map(x=><li key={x.token}>{x.token.replace(/-/g,' ').replace(/^hero /,'Homepage hero ')}: {x.before}px → {x.after}px</li>)}</ul></details>
+    {!started?<div><button disabled={busy} onClick={()=>perform({action:'preview',id:candidate.id,digest:candidate.digest})}>Open saved design preview</button></div>:<>
       <p role="status" style={{fontSize:13,margin:0}}>{reviewed.length}/4 views reviewed · English and Amharic, desktop and mobile. Preview expires after 15 minutes.</p>
       <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{views.map(v=><button type="button" key={v} aria-pressed={v===view} disabled={busy} onClick={()=>changeView(v)}>{labels[v]}{reviewed.includes(v)?' · reviewed':''}</button>)}</div>
       <div ref={frameBox} style={{width:'100%',overflow:'hidden',border:'1px solid var(--theme-elevation-150)',borderRadius:9,background:'#eee',display:'flex',justifyContent:'center'}}>
@@ -127,7 +127,7 @@ export function DesignReleasePanel({jobId,autoPreviewJobId,onCandidatePreview,on
   {data&&<details><summary>Published design history and rollback</summary>
     <p>Current design: {data.active.digest.slice(0,12)}. Restoring an earlier revision creates a new candidate that must also be previewed and approved.</p>
     <label>Restore revision <select value={rollbackId} onChange={e=>setRollbackId(e.target.value)}>{data.revisions.filter(r=>r.id!==data.active.id).map(r=><option key={r.id} value={r.id}>{r.source} · {r.digest.slice(0,8)} {r.publishedAt?new Date(r.publishedAt).toLocaleString():''}</option>)}</select></label>
-    <button disabled={busy||!data.revisions.some(r=>r.id===rollbackId&&r.id!==data.active.id)} onClick={()=>perform({action:'rollback',revisionId:rollbackId})}>Create rollback candidate</button>
+    <button disabled={busy||!data.revisions.some(r=>r.id===rollbackId&&r.id!==data.active.id)} onClick={()=>perform({action:'rollback',revisionId:rollbackId})}>Prepare earlier design for review</button>
   </details>}
  </section>;
 }

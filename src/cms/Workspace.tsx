@@ -7,8 +7,8 @@ import { SectionEditor } from './SectionEditor';
 import './workspace.css';
 
 type Draft={collection:'events'|'stories';title:string;slug:string;category:string|null;startDate:string|null;endDate:string|null;publishedAt:string|null;venue:string|null;summary:string|null;body:string|null;locale:string};
-type Result={reply?:string;draft?:Draft|null;settings?:Record<string,unknown>|null;textEdit?:{key:string;locale:string;value:string}|null;patch?:string|null;draftUrl?:string;chargeNote?:string};
-type Mode='content'|'code';
+type Result={reply?:string;draft?:Draft|null;settings?:Record<string,unknown>|null;textEdit?:{key:string;locale:string;value:string}|null;patch?:string|null;designValues?:Record<string,number>|null;designDecision?:string;draftUrl?:string;chargeNote?:string};
+type Mode='content'|'code'|'design';
 type Job={id:string;state:string;mode?:Mode;prompt?:string|null;result?:Result;error?:string;chargedCents?:number;created_at?:string};
 type Turn={id:string;prompt?:string|null;mode?:Mode;state:string;reply?:string|null;draft_url?:string|null;created_at?:string;charged_cents?:number};
 const api='/api/cms/agent';
@@ -21,13 +21,13 @@ async function call(payload:Record<string,unknown>) {
 }
 function route(prompt:string,choice:'auto'|Mode,activeMode?:Mode):Mode{
  if(choice!=='auto')return choice;
+ if(/\b(two[- ]column|palette|colou?r|typography|font|spacing|padding|gap|css|pixel|px|animation|styling)\b/i.test(prompt))return 'design';
  if(/^(?:please\s+)?(?:change|replace|update|set|edit|rename)\b[^\n]{0,100}\b(?:text|headline|title|description|wording|copy|label|subtitle)\b[^\n]{0,30}\b(?:to|with)\s+/i.test(prompt))return 'content';
- if(/\b(padding|typography|font|spacing|gap|css|code|responsive|pixel|px|color|colour|animation|styling)\b/i.test(prompt))return 'code';
- if(/\b(mobile|desktop|layout|redesign)\b/i.test(prompt)&&!/\b(upload|image|photo|event|story|article|replace text|hide section|show section)\b/i.test(prompt))return 'code';
+ if(/\b(padding|typography|font|spacing|gap|css|code|responsive|pixel|px|color|colour|animation|styling)\b/i.test(prompt))return 'design';
+ if(/\b(mobile|desktop|layout|redesign)\b/i.test(prompt)&&!/\b(upload|image|photo|event|story|article|replace text|hide section|show section)\b/i.test(prompt))return 'design';
  if(/^(?:make it|try again|change it|instead|a little|more |less |can you make|now make)/i.test(prompt)&&activeMode)return activeMode;
  return 'content';
 }
-function patchDownload(patch:string){const url=URL.createObjectURL(new Blob([patch],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download='ahoc-proposed.patch';a.click();URL.revokeObjectURL(url);}
 export function Workspace(){
  const [page,setPage]=useState('/en'),[viewPage,setViewPage]=useState('/en'),[rev,setRev]=useState(0),[viewport,setViewport]=useState<'desktop'|'mobile'>('desktop');
  const [choice,setChoice]=useState<'auto'|Mode>('auto'),[request,setRequest]=useState('');
@@ -42,7 +42,7 @@ export function Workspace(){
  const [frameFit,setFrameFit]=useState({scale:1,height:650});
  const seenAuto=useRef(new Set<string>()),polling=useRef(false),isMounted=useRef(true),latest=useRef<Job|null>(null),previewRef=useRef<string|null>(null);
  const updateBalance=useCallback((d:{balanceCents?:number})=>{if(typeof d.balanceCents==='number')setWallet(w=>w?{...w,balanceCents:d.balanceCents!}:w)},[]);
- const record=useCallback((j:Job)=>{latest.current=j;setCurrent(j);setTurns(old=>{const item:Turn={id:j.id,prompt:j.prompt,mode:j.mode,state:j.state,reply:j.result?.reply??j.error,draft_url:j.result?.draftUrl,created_at:j.created_at,charged_cents:j.chargedCents};const found=old.find(i=>i.id===j.id);return found?old.map(i=>i.id===j.id?{...i,...Object.fromEntries(Object.entries(item).filter(([,v])=>v!==undefined))}:i):[...old,item].slice(-30)})},[]);
+ const record=useCallback((j:Job)=>{latest.current=j;setCurrent(j);setTurns(old=>{const item:Turn={id:j.id,prompt:j.prompt,mode:j.mode,state:j.state,reply:j.mode==='code'&&j.state==='complete'&&j.result?.patch?'The design proposal is ready for checking. A preview will open only if the requested change is supported.':j.result?.reply??j.error,draft_url:j.result?.draftUrl,created_at:j.created_at,charged_cents:j.chargedCents};const found=old.find(i=>i.id===j.id);return found?old.map(i=>i.id===j.id?{...i,...Object.fromEntries(Object.entries(item).filter(([,v])=>v!==undefined))}:i):[...old,item].slice(-30)})},[]);
  const reloadFrame=useCallback(()=>{setPreviewLoaded(false);setRev(r=>r+1)},[]);
  const openDraft=useCallback(async(j:Job)=>{
    setPreviewStatus('Rendering your draft…');
@@ -66,8 +66,8 @@ export function Workspace(){
  },[openDraft,record,updateBalance]);
  const onComplete=useCallback(async(j:Job)=>{
    record(j);
-   if(j.result?.patch&&j.mode==='code'&&j.state==='complete'){
-     setPreviewStatus('Validating the coding proposal…');setToolsOpen(true);setAutoCodeId(j.id);setMobileTab('preview');return;
+   if((j.result?.patch||j.result?.designValues)&&j.state==='complete'){
+     setPreviewStatus('Checking your design before preview…');setToolsOpen(true);setAutoCodeId(j.id);setMobileTab('preview');return;
    }
    if(j.state==='complete'&&proposals(j.result))await stage(j);
  },[record,stage]);
@@ -105,13 +105,13 @@ export function Workspace(){
  const blocked=current?.state==='uncertain';
  async function send(){
    const prompt=request.trim();if(!prompt||busy||running||blocked||!wallet?.enabled)return;
-   const mode=route(prompt,choice,current?.mode);setBusy(true);setError('');setPending({prompt,mode});setRequest('');setDetails(false);setPreviewStatus(mode==='code'?'Codex is preparing a design proposal…':'Working on your request…');
+   const mode=route(prompt,choice,current?.mode);setBusy(true);setError('');setPending({prompt,mode});setRequest('');setDetails(false);setPreviewStatus(mode!=='content'?'Preparing your design…':'Working on your request…');
    try{
     const history=turns.filter(t=>t.prompt&&t.reply).slice(-4).map(t=>`User: ${t.prompt}\nAgent: ${t.reply}`).join('\n').slice(-6000);
     const d=await call({action:'chat',mode,prompt,history,page:viewPage,previousPreviewId:previewRef.current||undefined});updateBalance(d);
     if(d.id){const j:Job={...d,id:d.id,mode,prompt,created_at:new Date().toISOString()};setPending(null);await onComplete(j);if(d.error)setError(d.error)}
     else{setRequest(prompt);setPending(null);if(d.error)throw new Error(d.error);throw new Error('Request not confirmed. Refresh before retrying.');}
-    if(!d.result?.draft&&!d.result?.settings&&!d.result?.textEdit&&!d.result?.patch&&d.state==='complete')setPreviewStatus(previewRef.current?'Existing draft · not published':'No website change requested or proposed.');
+    if(!d.result?.draft&&!d.result?.settings&&!d.result?.textEdit&&!d.result?.patch&&!d.result?.designValues&&d.state==='complete')setPreviewStatus(d.result?.designDecision==='unsupported'?'No new design preview · published website unchanged':previewRef.current?'Existing draft · not published':'No website change requested or proposed.');
    }catch(e){setError(e instanceof Error?e.message:'Request could not be confirmed. Refresh before retrying.');setPending(null);setPreviewStatus('Nothing published');}
    finally{setBusy(false)}
  }
@@ -126,7 +126,7 @@ export function Workspace(){
    catch(e){setError(e instanceof Error?e.message:'Publication could not be verified. Check the CMS before trying again.')}
    finally{setBusy(false)}
  }
- const onCandidate=useCallback((active:boolean)=>{setCandidateActive(active);if(active){previewRef.current=null;setPreviewId(null);setPreviewJob(null);setPreviewStatus('Design candidate · not published');setMobileTab('preview');}else{setRev(r=>r+1)}},[]);
+ const onCandidate=useCallback((active:boolean)=>{setCandidateActive(active);if(active){previewRef.current=null;setPreviewId(null);setPreviewJob(null);setPreviewStatus('Loading private design preview…');setMobileTab('preview');}else{setRev(r=>r+1)}},[]);
  const onDesignPublished=useCallback(()=>{setPreviewStatus('Approved design published');setPreviewId(null);setPreviewJob(null);previewRef.current=null;reloadFrame()},[reloadFrame]);
  function frameLoaded(){
    try{
@@ -136,7 +136,14 @@ export function Workspace(){
    if(!previewId){setPreviewLoaded(true);return}
    try{const doc=iframe.current?.contentDocument;setPreviewLoaded(doc?.body?.getAttribute('data-ahoc-preview-job')===previewId&&Boolean(doc.querySelector('main')))}catch{setPreviewLoaded(false)}
  }
- const pageLabel=pages.find(p=>p.value===viewPage)?.label??(viewPage.split('/').filter(Boolean).slice(1).join(' / ').replaceAll('-',' ')||'Home');
+ useEffect(()=>{
+  if(!expanded||candidateActive)return;
+  const timer=setInterval(()=>{
+   try{const actual=iframe.current?.contentWindow?.location.pathname;if(actual&&/^\/(en|am)(?:\/[a-z0-9-]+){0,2}\/?$/.test(actual))setViewPage(actual.replace(/\/$/,''));}catch{/* retain last verified context */}
+  },350);
+  return()=>clearInterval(timer);
+ },[expanded,candidateActive]);
+ const pageLabel=pages.find(p=>p.value===viewPage.replace(/^\/am(?=\/|$)/,'/en'))?.label??(viewPage.split('/').filter(Boolean).slice(1).join(' / ').replaceAll('-',' ')||'Home');
  const localeLabel=viewPage.startsWith('/am')?'Amharic':'English';
  const currentDraft=current?.state==='applied'&&proposals(current.result);
  const canPublish=previewJob?.state==='applied'&&previewId===previewJob.id&&previewLoaded&&!busy;
@@ -151,20 +158,20 @@ export function Workspace(){
      {!turns.length&&!pending&&<div className="ahoc-empty"><span className="ahoc-empty__mark" aria-hidden="true">✳</span><h3>What would you like to change?</h3><p>Write a request. I’ll show supported changes in the website preview before you publish.</p><div className="ahoc-suggestions">{suggestions.map(s=><button key={s.label} onClick={()=>{setRequest(s.prompt);composer.current?.focus()}}>{s.label}<span aria-hidden="true">↗</span></button>)}</div></div>}
      {turns.map(t=><div className="ahoc-turn" key={t.id}>
       {t.prompt?<div className="ahoc-message-user"><p>{t.prompt}</p></div>:<div className="ahoc-legacy-note">Earlier agent request</div>}
-      <div className="ahoc-message-agent"><div className="ahoc-agent-avatar" aria-hidden="true">✳</div><div className="ahoc-message-body"><span className="ahoc-agent-name">{t.mode==='code'?'Codex':'AHOC assistant'}</span><p>{t.reply||(['starting','running'].includes(t.state)?'Preparing your change…':t.state==='failed'?'The request failed before completion.':'Waiting for the response…')}</p>{t.state==='applied'&&<span className="ahoc-message-tag">Draft saved</span>}{t.state==='published'&&<span className="ahoc-message-tag ahoc-message-tag--published">Published</span>}{t.state==='superseded'&&<span className="ahoc-message-tag">Revised</span>}{t.draft_url&&t.id!==current?.id&&<a className="ahoc-text-link" href={t.draft_url}>Open in CMS</a>}</div></div>
+      <div className="ahoc-message-agent"><div className="ahoc-agent-avatar" aria-hidden="true">✳</div><div className="ahoc-message-body"><span className="ahoc-agent-name">{t.mode!=='content'?'Design assistant':'AHOC assistant'}</span><p>{t.reply||(['starting','running'].includes(t.state)?'Preparing your change…':t.state==='failed'?'The request failed before completion.':'Waiting for the response…')}</p>{t.state==='applied'&&<span className="ahoc-message-tag">Draft saved</span>}{t.state==='published'&&<span className="ahoc-message-tag ahoc-message-tag--published">Published</span>}{t.state==='superseded'&&<span className="ahoc-message-tag">Revised</span>}{t.draft_url&&t.id!==current?.id&&<a className="ahoc-text-link" href={t.draft_url}>Open in CMS</a>}</div></div>
      </div>)}
-     {pending&&<div className="ahoc-turn"><div className="ahoc-message-user"><p>{pending.prompt}</p></div><div className="ahoc-message-agent"><div className="ahoc-agent-avatar" aria-hidden="true">✳</div><div className="ahoc-message-body"><span className="ahoc-agent-name">{pending.mode==='code'?'Codex':'AHOC assistant'}</span><span className="ahoc-thinking">Working on your request<span>…</span></span></div></div></div>}
-     {current?.result&&(draft||settings||textEdit||current.result.patch)&&<div className="ahoc-artifact"><button className="ahoc-artifact-title" aria-expanded={details} onClick={()=>setDetails(v=>!v)}><span>{current.result.patch?'Code proposal':draft?`${draft.collection==='events'?'Event':'Story'} · ${draft.title}`:settings?'Homepage settings':'Website text change'}</span><span>{details?'⌃':'⌄'}</span></button>{details&&<div className="ahoc-artifact-body">{draft&&<><p>{draft.startDate||draft.publishedAt}</p><p>{draft.venue}</p><p>{draft.summary}</p><p>{draft.body}</p></>}{settings&&<ul>{Object.entries(settings).filter(([,v])=>v!==null).map(([k,v])=><li key={k}>{k}: {String(v)}</li>)}</ul>}{textEdit&&<><small>{textEdit.locale==='am'?'Amharic':'English'} copy · {textEdit.key.startsWith('home.featured')?'Homepage hero':'Website text'}</small><p>{textEdit.value}</p></>}{current.result.patch&&<><pre>{current.result.patch}</pre><button onClick={()=>patchDownload(current.result!.patch!)}>Download patch</button></>}</div>}{current.result.draftUrl&&<a className="ahoc-text-link" href={current.result.draftUrl}>Edit draft in CMS ↗</a>}{current.state==='complete'&&proposals(current.result)&&<button disabled={busy} onClick={()=>stage(current,true)}>Open draft preview</button>}</div>}
+     {pending&&<div className="ahoc-turn"><div className="ahoc-message-user"><p>{pending.prompt}</p></div><div className="ahoc-message-agent"><div className="ahoc-agent-avatar" aria-hidden="true">✳</div><div className="ahoc-message-body"><span className="ahoc-agent-name">{pending.mode!=='content'?'Design assistant':'AHOC assistant'}</span><span className="ahoc-thinking">Working on your request<span>…</span></span></div></div></div>}
+     {current?.result&&(draft||settings||textEdit)&&<div className="ahoc-artifact"><button className="ahoc-artifact-title" aria-expanded={details} onClick={()=>setDetails(v=>!v)}><span>{draft?`${draft.collection==='events'?'Event':'Story'} · ${draft.title}`:settings?'Homepage settings':'Website text change'}</span><span>{details?'⌃':'⌄'}</span></button>{details&&<div className="ahoc-artifact-body">{draft&&<><p>{draft.startDate||draft.publishedAt}</p><p>{draft.venue}</p><p>{draft.summary}</p><p>{draft.body}</p></>}{settings&&<ul>{Object.entries(settings).filter(([,v])=>v!==null).map(([k,v])=><li key={k}>{k}: {String(v)}</li>)}</ul>}{textEdit&&<><small>{textEdit.locale==='am'?'Amharic':'English'} copy · {textEdit.key.startsWith('home.featured')?'Homepage hero':'Website text'}</small><p>{textEdit.value}</p></>}</div>}{current.result.draftUrl&&<a className="ahoc-text-link" href={current.result.draftUrl}>Edit draft in CMS ↗</a>}{current.state==='complete'&&proposals(current.result)&&<button disabled={busy} onClick={()=>stage(current,true)}>Open draft preview</button>}</div>}
      {error&&<p role="alert" className="ahoc-error">{error}</p>}{blocked&&<p role="alert" className="ahoc-error">The previous request needs reconciliation before another paid request. No automatic retry.</p>}
     </div>
-    <form className="ahoc-composer" onSubmit={e=>{e.preventDefault();void send()}}><div className="ahoc-composer-context"><span className="ahoc-context-pin" aria-hidden="true">◎</span><span>Context: <strong>{pageLabel || 'Home'} · {localeLabel}</strong></span>{previewId&&<span className="ahoc-context-draft">Draft</span>}</div><textarea ref={composer} rows={3} maxLength={4000} value={request} onChange={e=>setRequest(e.target.value)} placeholder="Describe a change to your website…" aria-label="Message the website agent" onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}/><div className="ahoc-composer__footer"><label className="ahoc-mode"><span className="ahoc-sr-only">Mode</span><select value={choice} onChange={e=>setChoice(e.target.value as 'auto'|Mode)} disabled={running||busy}><option value="auto">Auto · Website agent</option><option value="content">Content & design</option><option value="code">Codex · Code</option></select></label><button type="submit" className="ahoc-send" aria-label="Send request" disabled={!wallet?.enabled||busy||running||blocked||!request.trim()}>{busy||running?<span aria-hidden="true">…</span>:<span aria-hidden="true">↑</span>}</button></div><div className="ahoc-composer-caption">{wallet?.enabled?'Drafts render automatically. You decide when to publish.':'AI paused. Manual editing remains available.'}</div></form>
+    <form className="ahoc-composer" onSubmit={e=>{e.preventDefault();void send()}}><div className="ahoc-composer-context"><span className="ahoc-context-pin" aria-hidden="true">◎</span><span>Context: <strong>{pageLabel || 'Home'} · {localeLabel}</strong></span>{previewId&&<span className="ahoc-context-draft">Draft</span>}</div><textarea ref={composer} rows={3} maxLength={4000} value={request} onChange={e=>setRequest(e.target.value)} placeholder="Describe a change to your website…" aria-label="Message the website agent" onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}/><div className="ahoc-composer__footer"><label className="ahoc-mode"><span className="ahoc-sr-only">Mode</span><select value={choice} onChange={e=>setChoice(e.target.value as 'auto'|Mode)} disabled={running||busy}><option value="auto">Auto · Website agent</option><option value="content">Content & design</option><option value="design">Design & layout</option></select></label><button type="submit" className="ahoc-send" aria-label="Send request" disabled={!wallet?.enabled||busy||running||blocked||!request.trim()}>{busy||running?<span aria-hidden="true">…</span>:<span aria-hidden="true">↑</span>}</button></div><div className="ahoc-composer-caption">{wallet?.enabled?'Drafts render automatically. You decide when to publish.':'AI paused. Manual editing remains available.'}</div></form>
    </section>
    <div className="ahoc-divider" role="separator" aria-label="Resize conversation and preview" aria-orientation="vertical" tabIndex={0} aria-valuemin={300} aria-valuemax={640} aria-valuenow={chatWidth} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setChatWidth(w=>Math.max(300,Math.min(640,w+(e.key==='ArrowLeft'?-24:24))))}}} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId)}} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)){const left=e.currentTarget.parentElement?.getBoundingClientRect().left??0;setChatWidth(Math.max(300,Math.min(640,e.clientX-left)))}}} onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)}} />
    <section className="ahoc-preview" aria-label="Website preview">
     <div className="ahoc-preview-toolbar"><div><div className="ahoc-preview-title">Website preview</div><span className={'ahoc-status'+(previewId||candidateActive?' ahoc-status--draft':'')}>{previewId||candidateActive?'Unpublished draft':'Published workspace'}</span></div><div className="ahoc-preview-actions"><button aria-label="Desktop preview" aria-pressed={viewport==='desktop'} onClick={()=>setViewport('desktop')}>Desktop</button><button aria-label="Mobile preview" aria-pressed={viewport==='mobile'} onClick={()=>setViewport('mobile')}>Mobile</button><button aria-label="Refresh website preview" onClick={reloadFrame}>↻</button></div></div>
     <div className="ahoc-preview-bar"><select aria-label="Website page" value={page} onChange={e=>{setPage(e.target.value);setViewPage(e.target.value);reloadFrame()}}>{!pages.some(p=>p.value===page)&&<option value={page}>Current draft</option>}{pages.map(p=><option value={p.value} key={p.value}>{p.label}</option>)}</select><span role="status" className="ahoc-preview-status">{previewStatus||'Your existing website'}</span>{previewJob?.state==='applied'&&previewId===previewJob.id&&<button className="ahoc-primary" disabled={!canPublish} onClick={()=>void publish()}>Publish reviewed change</button>}{previewId&&<button className="ahoc-text-link" onClick={()=>void closeDraft()}>Close draft</button>}{currentDraft&&!previewId&&<button onClick={()=>void stage(current!,true)}>Reopen draft</button>}</div>
     <div ref={frameBox} className={'ahoc-preview-frame ahoc-preview-frame--'+viewport} hidden={candidateActive}><div className="ahoc-preview-fit" style={{width:(viewport==='mobile'?390:1200)*frameFit.scale,height:frameFit.height*frameFit.scale}}><iframe src={page} key={rev} ref={iframe} title="AHOC website preview" onLoad={frameLoaded} style={{width:viewport==='mobile'?390:1200,height:frameFit.height,transform:`scale(${frameFit.scale})`,transformOrigin:'top left'}}/></div></div>
-    <div className="ahoc-release-actions"><button aria-expanded={toolsOpen||candidateActive} className="ahoc-release-toggle" onClick={()=>setToolsOpen(v=>!v)}>Design releases {toolsOpen||candidateActive?'⌃':'⌄'}</button><span>Website changes require staff approval</span></div><div className="ahoc-design-panel" hidden={!toolsOpen&&!candidateActive}><DesignReleasePanel jobId={current?.result?.patch&&current.state==='complete'?current.id:undefined} autoPreviewJobId={autoCodeId} resetKey={previewId} onCandidatePreview={onCandidate} onPublished={onDesignPublished}/></div>
+    <div className="ahoc-release-actions"><button aria-expanded={toolsOpen||candidateActive} className="ahoc-release-toggle" onClick={()=>setToolsOpen(v=>!v)}>Saved designs {toolsOpen||candidateActive?'⌃':'⌄'}</button><span>Website changes require staff approval</span></div><div className="ahoc-design-panel" hidden={!toolsOpen&&!candidateActive}><DesignReleasePanel jobId={(current?.result?.patch||current?.result?.designValues)&&current.state==='complete'?current.id:undefined} autoPreviewJobId={autoCodeId} resetKey={previewId} onCandidatePreview={onCandidate} onStatus={setPreviewStatus} onPublished={onDesignPublished}/></div>
     <details className="ahoc-launch"><summary>Public website & release settings</summary><PublicLaunchControl/></details>
    </section>
   </div>

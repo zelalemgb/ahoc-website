@@ -86,13 +86,13 @@ export async function getDesignState(owner:string){
 export async function prepareDesignCandidate(owner:string,jobId:string){
  await ready();
  const old=await job(owner,jobId);
- if(!old||old.mode!=='code'||old.state!=='complete'||typeof old.result?.patch!=='string')guard('No completed coding patch for this staff account.');
+ if(!old||!['code','design'].includes(old.mode)||old.state!=='complete'||(old.mode==='code'?typeof old.result?.patch!=='string':!old.result?.designValues))guard('No completed design proposal for this staff account.');
  const q=sql();
  const [snap]=await q`select revision_id as id,schema_version,digest,tokens from ahoc_design_baseline where job_id=${jobId} and owner_id=${owner}`;
  if(!snap)guard('This patch predates the validated style lane. It can be downloaded, but cannot be directly released.');
  const base=revision(snap);
  let tokens:DesignTokens;
- try{tokens=applyDesignDiff(base.tokens,old.result.patch);}catch(e){
+ try{tokens=old.mode==='design'?validateTokens(old.result.designValues):applyDesignDiff(base.tokens,old.result.patch);if(!tokenChanges(base.tokens,tokens).length)throw Error('No design change was proposed.');}catch(e){
   guard(e instanceof Error?e.message:'This patch requires a developer review.');
  }
  return q.begin(async t=>{
@@ -101,7 +101,7 @@ export async function prepareDesignCandidate(owner:string,jobId:string){
    if(prior)return publicCandidate(prior);
    if(!a||a.id!==base.id||a.digest!==base.digest)guard('The published design changed after this code request. Generate a new proposal against the current design.');
    const [r]=await t`insert into ahoc_design_candidate(id,owner_id,source,base_id,base_digest,base_tokens,schema_version,digest,tokens,state)
-     values(${jobId},${owner},'Codex stylesheet patch',${base.id},${base.digest},${q.json(base.tokens)},${DESIGN_SCHEMA},${designDigest(tokens)},${q.json(tokens)},'pending') returning *`;
+     values(${jobId},${owner},${old.mode==='design'?'Website design assistant':'Earlier design proposal'},${base.id},${base.digest},${q.json(base.tokens)},${DESIGN_SCHEMA},${designDigest(tokens)},${q.json(tokens)},'pending') returning *`;
    if(!r)throw new Error('Unable to persist candidate');
    return publicCandidate(r);
  });

@@ -106,3 +106,24 @@ export function applyDesignDiff(baseline:DesignTokens,patch:string):DesignTokens
  if(!tokenChanges(baseline,result).length)throw new Error('No validated design change.');
  return result;
 }
+
+
+/** Validate a structured request against the exact published baseline. No code is evaluated. */
+export function applyDesignValues(baseline:DesignTokens,changes:unknown):DesignTokens {
+ if(!Array.isArray(changes)||changes.length===0||changes.length>TOKEN_KEYS.length)throw new Error('No supported design changes were proposed.');
+ const next={...baseline},seen=new Set<string>();
+ for(const item of changes){
+  if(!item||typeof item!=='object'||typeof item.token!=='string'||!Object.hasOwn(TOKEN_RULES,item.token)||seen.has(item.token))throw new Error('The requested design includes an unsupported or repeated setting.');
+  seen.add(item.token);next[item.token as TokenKey]=item.value;
+ }
+ const validated=validateTokens(next);
+ if(!tokenChanges(baseline,validated).length)throw new Error('The requested settings already match the published design.');
+ return validated;
+}
+
+
+/** Obvious requests for controls outside this release must not silently become a partial design. */
+export function clearlyUnsupportedDesign(prompt:string):boolean {
+ const affirmative=prompt.replace(/\b(?:do not change|don't change|keep|preserve|leave)\s+(?:the\s+)?(?:existing\s+|current\s+)?(?:custom\s+)?(?:palette|colou?rs?|two[- ]column layout)\s*(?:unchanged)?/gi,'');
+ return /\b(two[- ]column(?:s| layout)?|custom palette|new palette|custom colou?rs?|background colou?r|change (?:the )?colou?r scheme)\b/i.test(affirmative);
+}

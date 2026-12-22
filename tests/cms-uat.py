@@ -100,8 +100,16 @@ with sync_playwright() as p:
  print('PASS native homepage feature toggle saved, previewed and published',flush=True)
  # Native media upload and update with file integrity.
  page.goto(base+'/cms/collections/media/create?locale=en',wait_until='domcontentloaded')
- page.locator('input[type=file]').first.set_input_files('public/images/statement.jpg')
  alt=page.locator('#field-alt');expect(alt).to_be_visible(timeout=20000);alt.fill('UAT NATIVE MEDIA')
+ upload_input=page.locator('input[type=file]').first
+ upload_input.set_input_files('public/images/statement.jpg')
+ # Wait for Payload's selected-file UI, not merely the browser file input.
+ selected=page.locator('input[title="statement.jpg"]')
+ try: expect(selected).to_have_value('statement.jpg',timeout=5000)
+ except AssertionError:
+  upload_input.set_input_files([])
+  upload_input.set_input_files('public/images/statement.jpg')
+  expect(selected).to_have_value('statement.jpg',timeout=20000)
  with page.expect_response(lambda r:'/api/cms/media' in r.url and r.request.method=='POST' and '/access' not in r.url) as uploaded:
   page.locator('#action-save').click()
  native=ok(uploaded.value)['doc'];media_record=get(f'media/{native["id"]}?locale=en');assert media_record.get('alt')=='UAT NATIVE MEDIA',(uploaded.value.url,native,media_record)

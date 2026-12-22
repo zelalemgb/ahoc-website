@@ -31,3 +31,14 @@ test('safe parser accepts Git diff header, rejects extraneous declarations',()=>
  assert.throws(()=>parseCanonicalCSS(before.replace(':root {',':root {\n  --evil: 1px;')));
  assert.throws(()=>validateTokens({...DEFAULT_TOKENS,'section-title-min':36,'section-title-max':35}));
 });
+const {applyDesignValues}=await import('../src/agent/design-tokens.ts');
+assert.equal(applyDesignValues(DEFAULT_TOKENS,[{token:'hero-title-max',value:68},{token:'hero-card-padding-mobile',value:24}])['hero-title-max'],68);
+assert.throws(()=>applyDesignValues(DEFAULT_TOKENS,[{token:'hero-card-padding-mobile',value:999}]));
+assert.throws(()=>applyDesignValues(DEFAULT_TOKENS,[{token:'custom-color',value:10}]));
+assert.throws(()=>applyDesignValues(DEFAULT_TOKENS,[{token:'hero-title-max',value:68},{token:'hero-title-max',value:69}]));
+console.log('PASS structured multi-setting proposals, unknown setting, out-of-range and duplicate rejection');
+
+const {clearlyUnsupportedDesign}=await import('../src/agent/design-tokens.ts');
+assert(clearlyUnsupportedDesign('Change hero text and use a two-column layout and custom palette'));
+assert(!clearlyUnsupportedDesign('Increase headline size but keep the existing palette unchanged'));
+console.log('PASS explicit unsupported mixed requests refused before provider call');

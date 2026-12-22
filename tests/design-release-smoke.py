@@ -55,17 +55,16 @@ with sync_playwright() as p:
     query("INSERT INTO ahoc_design_baseline (job_id,owner_id,revision_id,schema_version,digest,tokens) SELECT "+literal(jobid)+","+literal(user)+",id,schema_version,digest,tokens FROM ahoc_design_active WHERE singleton")
     invalid=context.request.post(endpoint,data={'action':'prepare','jobId':jobid},headers={'Origin':'https://other.invalid'})
     assert invalid.status==403
+    prepared=context.request.post(endpoint,data={'action':'prepare','jobId':jobid},headers={'Origin':base})
+    assert prepared.ok,prepared.text()
     page=context.new_page();page.on('dialog',lambda d:d.accept())
     page.goto(base+'/cms',wait_until='domcontentloaded')
-    page.get_by_role('button',name=re.compile('^Design releases')).click()
-    expect(page.get_by_role('button',name='Validate latest code patch for a design release')).to_be_visible(timeout=45000)
-    page.get_by_role('button',name='Validate latest code patch for a design release').click()
-    expect(page.get_by_text('Validated design candidate saved. It is not published.')).to_be_visible()
+    page.get_by_role('button',name=re.compile('^Saved designs')).click()
     state=context.request.get(endpoint).json();candidate=state['candidate'];digest=candidate['digest']
     assert candidate['id']==jobid
     premature=context.request.post(endpoint,data={'action':'publish','id':jobid,'digest':digest,'reviewed':['en-desktop','en-mobile','am-desktop','am-mobile']},headers={'Origin':base})
     assert premature.status==409
-    page.get_by_role('button',name='Open exact design preview').click()
+    page.get_by_role('button',name='Open saved design preview').click()
     for view,label,width,padding in [('en-desktop','English · desktop',1200,'32px'),('en-mobile','English · mobile',390,'24px'),('am-desktop','Amharic · desktop',1200,'32px'),('am-mobile','Amharic · mobile',390,'24px')]:
         iframe=page.locator('iframe[title="Unpublished candidate: '+label+'"]')
         expect(iframe).to_be_visible()
@@ -114,7 +113,7 @@ with sync_playwright() as p:
         print('Approved design rendered anonymously on the launched public host; review and admin inaccessible.',flush=True)
     live.close()
     page.get_by_text('Published design history and rollback').click()
-    page.get_by_role('button',name='Create rollback candidate').click()
+    page.get_by_role('button',name='Prepare earlier design for review').click()
     expect(page.get_by_text('Validated design candidate saved. It is not published.')).to_be_visible()
     rollback=context.request.get(endpoint).json()['candidate']
     assert rollback['source']=='Rollback to initial-v1'

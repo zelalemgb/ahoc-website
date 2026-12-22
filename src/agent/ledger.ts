@@ -39,7 +39,7 @@ export async function balance(user: string) {
   if(!r)throw new Error("Agent wallet unavailable");
   return Number(r.remaining_cents);
 }
-export async function reserve(user:string,id:string,mode:'content'|'code',amount:number,prompt?:string,previousPreviewId?:string) {
+export async function reserve(user:string,id:string,mode:'content'|'code'|'design',amount:number,prompt?:string,previousPreviewId?:string) {
   await ready();
   const q=sql();
   return q.begin(async t=>{

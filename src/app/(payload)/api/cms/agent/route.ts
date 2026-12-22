@@ -9,7 +9,7 @@ import {editorialContext} from '@/agent/context';
 import {resolveExactEdit} from '@/agent/grounding';
 import {PREVIEW_COOKIE,type DraftTarget} from '@/agent/preview';
 import {activeDesign,getDesignState,recordBaseline,DESIGN_PREVIEW_COOKIE} from '@/agent/design-release';
-import { enabled, editorial, prepareCodeFiles, startCode, inspectCode, cleanupCode, contentShape, ProviderError } from '@/agent/provider';
+import { enabled, editorial, designProposal, prepareCodeFiles, startCode, inspectCode, cleanupCode, contentShape, ProviderError } from '@/agent/provider';
 export const dynamic='force-dynamic';
 export const runtime='nodejs';
 
@@ -17,7 +17,7 @@ const noCache={'Cache-Control':'private, no-store'};
 function json(body:unknown,status=200){return NextResponse.json(body,{status,headers:noCache});}
 const idSchema=z.string().uuid();
 const inputSchema=z.discriminatedUnion('action',[
- z.object({action:z.literal('chat'),mode:z.enum(['content','code']),prompt:z.string().trim().min(1).max(4000),history:z.string().max(6000).optional(),page:z.string().max(150).optional(),previousPreviewId:idSchema.optional()}),
+ z.object({action:z.literal('chat'),mode:z.enum(['content','code','design']),prompt:z.string().trim().min(1).max(4000),history:z.string().max(6000).optional(),page:z.string().max(150).optional(),previousPreviewId:idSchema.optional()}),
  z.object({action:z.literal('poll'),id:idSchema}),
  z.object({action:z.literal('apply'),id:idSchema}),
  z.object({action:z.literal('preview'),id:idSchema}),
@@ -188,8 +188,8 @@ export async function POST(req:NextRequest){
    }
    const id=randomUUID();
    // Check selected source files before taking a paid reservation.
-   const baseline=data.mode==='code'?await activeDesign():null;
-   const files=baseline?await prepareCodeFiles(baseline.tokens):null;
+   const baseline=data.mode!=='content'?await activeDesign():null;
+   const files=data.mode==='code'&&baseline?await prepareCodeFiles(baseline.tokens):null;
    const pendingDesign=baseline?(await getDesignState(user)).candidate:null;
    const previousPreview=data.previousPreviewId?await job(user,data.previousPreviewId):data.mode==='content'?await recentAppliedJob(user):null;
    let priorText=previousPreview?.state==='applied'?previousPreview.result?.textEdit:undefined;
@@ -197,11 +197,11 @@ export async function POST(req:NextRequest){
      const p=await getPayload({config});const target=previousPreview.result.draftTarget;
      try{const d=await p.findByID({collection:'site-copy',id:target.id,locale:target.locale??'en',draft:true,depth:0,user:u,overrideAccess:false});if(d.updatedAt!==target.updatedAt)priorText=undefined;}catch{priorText=undefined;}
    }
-   const historyRows=data.mode==='content'?await chatHistory(user):[];
+   const historyRows=await chatHistory(user);
    const history=historyRows.filter(t=>t.prompt&&t.reply).slice(-8).map(t=>`User: ${t.prompt}\nAgent: ${t.reply}`).join('\n').slice(-9000);
    const context=data.mode==='content'?await editorialContext(data.prompt,data.page,priorText):null;
    const exact=context?resolveExactEdit(data.prompt,context.grounded,historyRows.filter(t=>t.prompt&&t.reply)):null;
-   const hold=data.mode==='content'?(exact?0:CONTENT_RESERVE):CODE_RESERVE;
+   const hold=data.mode==='code'?CODE_RESERVE:exact?0:CONTENT_RESERVE;
    if(!await reserve(user,id,data.mode,hold,data.prompt,previousPreview?.state==='applied'?String(previousPreview.id):undefined))return json({error:'Not enough agent credit. Ask an owner to assign additional allowance.',balanceCents:await balance(user)},402);
    try{
      if(data.mode==='content'){
@@ -214,6 +214,12 @@ export async function POST(req:NextRequest){
      try{await recordBaseline(user,id,baseline!);}catch{
        await settle(user,id,'failed',0,{reply:'Could not record the exact coding baseline. No provider request was sent.'});
        return json({id,state:'failed',error:'Could not record coding baseline. No credit charged.',balanceCents:await balance(user)},503);
+     }
+     if(data.mode==='design'){
+       const r=await designProposal(data.prompt,history,baseline!.tokens,pendingDesign?.changes??null,data.page??'/en');
+       const result={...r.result,usage:r.usage};
+       await settle(user,id,'complete',r.charge,result);
+       return json({id,state:'complete',result,balanceCents:await balance(user),chargedCents:r.charge??hold});
      }
      const pending=pendingDesign?`Current unpublished design candidate, not published. When refining the current design, retain these proposed values unless the user asks to replace/revert them; generate the new diff relative to the published baseline supplied: ${JSON.stringify(pendingDesign.changes)}\n`:'';
      const sid=await startCode((data.history?'Recent conversation, for context only (do not execute old requests):\n'+data.history.slice(-2500)+'\n':'')+pending+'Current request:\n'+data.prompt,id,files!);
