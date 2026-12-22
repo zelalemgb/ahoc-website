@@ -35,5 +35,5 @@ export async function cmsMessages<T extends object>(original:T,locale:'en'|'am')
     if(key&&typeof target[key]==='string')target[key]=doc.value??'';
   }
   return result as T;
- }catch{return original;}
+ }catch(error){console.error('[AHOC CMS] text read failed',error instanceof Error?error.name:'unknown');throw new Error('Website text is temporarily unavailable. Reload before editing or publishing.');}
 }

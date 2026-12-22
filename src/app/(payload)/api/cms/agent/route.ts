@@ -4,8 +4,9 @@ import config from '@payload-config';
 import { cmsUser } from '@/cms/content';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { balance, reserve, attachSession, job, settle, markUncertain, claimDraft, finishDraft, claimPublish,finishPublish,recentJob, chatHistory, supersedeDraft, CONTENT_RESERVE, CODE_RESERVE } from '@/agent/ledger';
+import { balance, reserve, attachSession, job, settle, markUncertain, claimDraft, finishDraft, claimPublish,finishPublish,recentJob, recentAppliedJob, chatHistory, supersedeDraft, CONTENT_RESERVE, CODE_RESERVE } from '@/agent/ledger';
 import {editorialContext} from '@/agent/context';
+import {resolveExactEdit} from '@/agent/grounding';
 import {PREVIEW_COOKIE,type DraftTarget} from '@/agent/preview';
 import {activeDesign,getDesignState,recordBaseline,DESIGN_PREVIEW_COOKIE} from '@/agent/design-release';
 import { enabled, editorial, prepareCodeFiles, startCode, inspectCode, cleanupCode, contentShape, ProviderError } from '@/agent/provider';
@@ -16,7 +17,7 @@ const noCache={'Cache-Control':'private, no-store'};
 function json(body:unknown,status=200){return NextResponse.json(body,{status,headers:noCache});}
 const idSchema=z.string().uuid();
 const inputSchema=z.discriminatedUnion('action',[
- z.object({action:z.literal('chat'),mode:z.enum(['content','code']),prompt:z.string().trim().min(1).max(4000),history:z.string().max(6000).optional(),previousPreviewId:idSchema.optional()}),
+ z.object({action:z.literal('chat'),mode:z.enum(['content','code']),prompt:z.string().trim().min(1).max(4000),history:z.string().max(6000).optional(),page:z.string().max(150).optional(),previousPreviewId:idSchema.optional()}),
  z.object({action:z.literal('poll'),id:idSchema}),
  z.object({action:z.literal('apply'),id:idSchema}),
  z.object({action:z.literal('preview'),id:idSchema}),
@@ -190,14 +191,22 @@ export async function POST(req:NextRequest){
    const baseline=data.mode==='code'?await activeDesign():null;
    const files=baseline?await prepareCodeFiles(baseline.tokens):null;
    const pendingDesign=baseline?(await getDesignState(user)).candidate:null;
-   const context=data.mode==='content'?await editorialContext(data.prompt):'';
-   const hold=data.mode==='content'?CONTENT_RESERVE:CODE_RESERVE;
-   const previousPreview=data.previousPreviewId?await job(user,data.previousPreviewId):null;
+   const previousPreview=data.previousPreviewId?await job(user,data.previousPreviewId):data.mode==='content'?await recentAppliedJob(user):null;
+   let priorText=previousPreview?.state==='applied'?previousPreview.result?.textEdit:undefined;
+   if(priorText&&previousPreview?.result?.draftTarget?.id){
+     const p=await getPayload({config});const target=previousPreview.result.draftTarget;
+     try{const d=await p.findByID({collection:'site-copy',id:target.id,locale:target.locale??'en',draft:true,depth:0,user:u,overrideAccess:false});if(d.updatedAt!==target.updatedAt)priorText=undefined;}catch{priorText=undefined;}
+   }
+   const historyRows=data.mode==='content'?await chatHistory(user):[];
+   const history=historyRows.filter(t=>t.prompt&&t.reply).slice(-8).map(t=>`User: ${t.prompt}\nAgent: ${t.reply}`).join('\n').slice(-9000);
+   const context=data.mode==='content'?await editorialContext(data.prompt,data.page,priorText):null;
+   const exact=context?resolveExactEdit(data.prompt,context.grounded,historyRows.filter(t=>t.prompt&&t.reply)):null;
+   const hold=data.mode==='content'?(exact?0:CONTENT_RESERVE):CODE_RESERVE;
    if(!await reserve(user,id,data.mode,hold,data.prompt,previousPreview?.state==='applied'?String(previousPreview.id):undefined))return json({error:'Not enough agent credit. Ask an owner to assign additional allowance.',balanceCents:await balance(user)},402);
    try{
      if(data.mode==='content'){
        const prior=previousPreview?.state==='applied'?JSON.stringify({draft:previousPreview.result?.draft,settings:previousPreview.result?.settings,textEdit:previousPreview.result?.textEdit}).slice(0,3500):'';
-       const r=await editorial(data.prompt,[data.history??'',prior?'Current unpublished agent draft (use for requested revisions): '+prior:''].join('\n').slice(-6000),context);
+       const r=exact?{result:exact,usage:null,charge:0}:await editorial(data.prompt,[history,prior?'Most recent unpublished agent draft (use only for requested revisions to the same target): '+prior:''].join('\n').slice(-12000),context!.context);
        const result={...r.result,usage:r.usage};
        await settle(user,id,'complete',r.charge,result);
        return json({id,state:'complete',result,balanceCents:await balance(user),chargedCents:r.charge??hold});

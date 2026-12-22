@@ -6,6 +6,7 @@ import { cloudStoragePlugin } from '@payloadcms/plugin-cloud-storage';
 import { buildConfig, type CollectionConfig, type GlobalConfig, type Access, type Field } from 'payload';
 import sharp from 'sharp';
 import { databaseMediaAdapter } from './cms/media-storage';
+import {manualPreview} from './cms/manual-preview';
 
 const dirname=path.dirname(fileURLToPath(import.meta.url));
 const roles=['owner','publisher','editor'] as const;
@@ -33,28 +34,35 @@ const media:CollectionConfig={slug:'media',trash:true,admin:{description:'Replac
   return data;
 }]},upload:{mimeTypes:['image/jpeg','image/png','image/webp'],disableLocalStorage:true},access:{read:stageRead,create:canEdit,update:canEdit,delete:trashAccess},fields:[{name:'alt',type:'text',localized:true,required:true},{name:'sourceKey',type:'text',unique:true,admin:{hidden:true},access:{update:()=>false}}]};
 const events:CollectionConfig={
- slug:'events',trash:true,admin:{useAsTitle:'title'},versions,access:{read:stageRead,create:canEdit,update:canUpdate,delete:trashAccess},hooks:contentHooks,
+ slug:'events',trash:true,admin:{useAsTitle:'title',preview:manualPreview('events')},versions,access:{read:stageRead,create:canEdit,update:canUpdate,delete:trashAccess},hooks:{beforeChange:[...(contentHooks.beforeChange??[]),({data,originalDoc})=>{
+  if(data._status==='published'){
+    const start=Date.parse(data.startDate??originalDoc?.startDate??'');
+    const end=Date.parse(data.endDate??originalDoc?.endDate??'');
+    if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)throw new Error('The end of the event must be after its start.');
+  }
+  return data;
+ }]},
  fields:[title,slug,{name:'category',type:'select',options:['exhibition','screening','performance','talk','workshop'],required:true},
  {name:'startDate',type:'date',required:true,admin:{date:{pickerAppearance:'dayAndTime'}}},{name:'endDate',type:'date',required:true,admin:{date:{pickerAppearance:'dayAndTime'}}},
  {name:'venue',type:'text',localized:true},{name:'summary',type:'textarea',localized:true},{name:'body',type:'richText',localized:true},upload('heroImage')],
 };
-const stories:CollectionConfig={slug:'stories',trash:true,admin:{useAsTitle:'title'},versions,access:{read:stageRead,create:canEdit,update:canUpdate,delete:trashAccess},hooks:contentHooks,
+const stories:CollectionConfig={slug:'stories',trash:true,admin:{useAsTitle:'title',preview:manualPreview('stories')},versions,access:{read:stageRead,create:canEdit,update:canUpdate,delete:trashAccess},hooks:contentHooks,
  fields:[title,slug,{name:'publishedAt',type:'date',required:true,admin:{date:{pickerAppearance:'dayAndTime'}}},{name:'excerpt',type:'textarea',localized:true},{name:'body',type:'richText',localized:true},upload('coverImage')]};
-const artists:CollectionConfig={slug:'artists',trash:true,admin:{useAsTitle:'title'},versions,access:{read:stageRead,create:canEdit,update:canUpdate,delete:trashAccess},hooks:contentHooks,fields:[title,slug,{name:'position',type:'number',defaultValue:100},{name:'bio',type:'richText',localized:true},upload('portrait')]};
+const artists:CollectionConfig={slug:'artists',trash:true,admin:{useAsTitle:'title',preview:manualPreview('artists')},versions,access:{read:stageRead,create:canEdit,update:canUpdate,delete:trashAccess},hooks:contentHooks,fields:[title,slug,{name:'position',type:'number',defaultValue:100},{name:'bio',type:'richText',localized:true},upload('portrait')]};
 const spaces:CollectionConfig={
- slug:'spaces',trash:true,admin:{useAsTitle:'title',defaultColumns:['title','position','showOnHome','_status']},versions,
+ slug:'spaces',trash:true,admin:{useAsTitle:'title',defaultColumns:['title','position','showOnHome','_status'],preview:manualPreview('spaces')},versions,
  access:{read:stageRead,create:canEdit,update:canUpdate,delete:trashAccess},hooks:contentHooks,
  fields:[title,slug,{name:'position',type:'number',defaultValue:100},{name:'description',type:'textarea',localized:true},{name:'amharicLabel',type:'text'},
  {name:'caption',type:'text',localized:true},upload('image'),{name:'showOnHome',type:'checkbox',defaultValue:true}]
 };
 const pages:CollectionConfig={
- slug:'pages',trash:true,admin:{useAsTitle:'title',defaultColumns:['title','slug','showInNavigation','_status']},versions,
+ slug:'pages',trash:true,admin:{useAsTitle:'title',defaultColumns:['title','slug','showInNavigation','_status'],preview:manualPreview('pages')},versions,
  access:{read:stageRead,create:canEdit,update:canUpdate,delete:trashAccess},hooks:contentHooks,
  fields:[title,slug,{name:'eyebrow',type:'text',localized:true},{name:'body',type:'richText',localized:true},upload('heroImage'),
  {name:'showInNavigation',type:'checkbox',defaultValue:false},{name:'navigationLabel',type:'text',localized:true}]
 };
 const siteCopy:CollectionConfig={
- slug:'site-copy',labels:{singular:'Site text',plural:'Site text'},admin:{useAsTitle:'key',defaultColumns:['key','section','value','_status']},versions,
+ slug:'site-copy',labels:{singular:'Site text',plural:'Site text'},admin:{useAsTitle:'key',defaultColumns:['key','section','value','_status'],preview:manualPreview('site-copy'),description:'Save Draft preserves a private revision. Preview shows the saved draft; Publish updates the website.'},versions,
  access:{read:stageRead,create:owner,update:canUpdate,delete:()=>false},hooks:contentHooks,
  fields:[{name:'key',type:'text',required:true,unique:true,admin:{readOnly:true},access:{update:()=>false}},
  {name:'section',type:'text',admin:{readOnly:true}},
@@ -62,7 +70,7 @@ const siteCopy:CollectionConfig={
  validate:(v:unknown)=>v==null||typeof v==='string'&&v.length<=10000&&!/[{}]/.test(v)&&!/<(?!\/?gold>)/.test(v)&&(v.match(/<gold>/g)?.length??0)===(v.match(/<\/gold>/g)?.length??0)||'Only plain text and balanced <gold>…</gold> highlights are supported.'}]
 };
 const urlField=(name:string,label:string):Field=>({name,label,type:'text',defaultValue:'#',validate:(v:unknown)=>!v||v==='#'||typeof v==='string'&&/^https:\/\//.test(v)||'Use a valid HTTPS link or #.'});
-const siteSettings:GlobalConfig={slug:'website-settings',label:'Homepage and features',access:{read:stageRead,update:({req})=>publisher(req.user)},versions:{drafts:true,max:20},fields:[
+const siteSettings:GlobalConfig={slug:'website-settings',label:'Homepage and features',admin:{preview:manualPreview('website-settings'),description:'Save Draft preserves changes privately. Preview the saved draft or Publish to update the website.'},access:{read:stageRead,update:({req})=>publisher(req.user)},versions:{drafts:true,max:20},fields:[
  {name:'contentInitialized',type:'checkbox',defaultValue:false,admin:{hidden:true},access:{update:()=>false}},
  upload('homepageHero'),upload('statementImage'),upload('websiteLogo'),
  {name:'showHero',label:'Show homepage hero',type:'checkbox',defaultValue:true},

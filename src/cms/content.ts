@@ -1,8 +1,8 @@
 import 'server-only';
 import config from '@payload-config';
 import { getPayload, type Where } from 'payload';
-import {headers,cookies} from 'next/headers';
-import {previewTarget,PREVIEW_COOKIE,type DraftTarget} from '@/agent/preview';
+import {headers} from 'next/headers';
+import {previewTarget,type DraftTarget} from '@/agent/preview';
 import {cache} from 'react';
 import {requestSiteKind} from './site-host';
 import {publicSiteIsLive} from './public-site';
@@ -35,7 +35,7 @@ export async function cmsFetch<T>({query,params={},fallback}:{query:string;param
  try {
    const p=await getPayload({config});
    let preview:DraftTarget|null=null;
-   if(!publicHost&&(await cookies()).has(PREVIEW_COOKIE)){const user=await cmsUser();if(user)preview=await previewTarget(String(user.id));}
+   if(!publicHost){const user=await cmsUser();if(user)preview=await previewTarget(String(user.id));}
    if(query==='settings'){
      let g=await p.findGlobal({slug:'website-settings',draft:false,depth:1,overrideAccess:true});
      if(preview?.collection==='website-settings'){const draft=await p.findGlobal({slug:'website-settings',draft:true,depth:1,overrideAccess:true});if(draft.updatedAt===preview.updatedAt)g=draft;}
@@ -68,7 +68,15 @@ export async function cmsFetch<T>({query,params={},fallback}:{query:string;param
    if(query==='story-by-slug')return (await find('stories',{slug:{equals:String(params.slug)},publishedAt:{less_than_equal:now}},'-publishedAt'))[0] as T ?? fallback;
    async function editorial(collection:'artists'|'spaces'|'pages',where:Where={},sort='position'){
      const r=await p.find({collection,locale:'all',where:{and:[base,where]},draft:false,depth:1,limit:150,sort,overrideAccess:true,trash:false});
-     return r.docs.map(d=>{
+     let records=r.docs;
+     if(preview?.collection===collection&&preview.id){
+       const d=await p.findByID({collection,id:preview.id,draft:true,locale:'all',depth:1,overrideAccess:true});
+       if(d.updatedAt===preview.updatedAt&&(!('deletedAt' in d)||!d.deletedAt)){
+         const detailMatch=query!=='page-by-slug'||d.slug===String(params.slug);
+         if(detailMatch)records=[...records.filter(x=>x.id!==d.id),d];
+       }
+     }
+     return records.map(d=>{
        const row=d as unknown as Record<string,unknown>;
        return {...row,_id:String(row.id),_type:collection==='artists'?'artist':collection==='spaces'?'space':'page',
          slug:{current:row.slug},image:media(row.image??row.portrait??row.heroImage,publicHost),summary:row.description};
@@ -80,5 +88,5 @@ export async function cmsFetch<T>({query,params={},fallback}:{query:string;param
    if(query==='page-by-slug')return (await editorial('pages',{slug:{equals:String(params.slug)}},'title'))[0] as T??fallback;
    if(query==='search')return [...await find('events',{},'startDate'),...await find('stories',{publishedAt:{less_than_equal:now}},'-publishedAt'),...await editorial('artists'),...await editorial('spaces')] as T;
    return fallback;
- } catch (error) {console.error('[AHOC CMS] read failed',error instanceof Error?error.message:'unknown');if(publicHost)throw new Error('Published content temporarily unavailable');return fallback;}
+ } catch (error) {console.error('[AHOC CMS] read failed',error instanceof Error?error.message:'unknown');throw new Error('Website content is temporarily unavailable. Reload before editing or publishing.');}
 }

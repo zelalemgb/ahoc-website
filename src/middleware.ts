@@ -1,7 +1,8 @@
 import createMiddleware from 'next-intl/middleware';
-import { NextResponse, type NextRequest } from 'next/server';
+import { NextResponse, NextRequest } from 'next/server';
 import { routing } from './i18n/routing';
 import { siteKind } from './cms/site-host-config';
+import {MANUAL_PREVIEW_HEADER,MANUAL_PREVIEW_PARAM,parseManualPreview} from './cms/manual-preview';
 const intl=createMiddleware(routing);
 
 const staffPath=(path:string)=>['/admin','/cms','/studio','/api/cms'].some(p=>path===p||path.startsWith(p+'/'));
@@ -30,7 +31,12 @@ export default function middleware(req:NextRequest){
    if(staffPath(decoded))return noindex(NextResponse.next());
    if(decoded.startsWith('/api/'))return noindex(NextResponse.json({error:'Legacy API disabled on staff workspace'},{status:403}));
    if(staticPath(decoded)||decoded==='/_next/image'||['/coming-soon','/robots.txt','/sitemap.xml'].includes(decoded))return noindex(NextResponse.next());
-   const res=noindex(intl(req));res.headers.set('Cache-Control','private, no-store');return res;
+   // Query-bound manual preview only on the staff host; remove any forged incoming internal header.
+   const requestHeaders=new Headers(req.headers);requestHeaders.delete(MANUAL_PREVIEW_HEADER);
+   const preview=req.nextUrl.searchParams.get(MANUAL_PREVIEW_PARAM);
+   if(parseManualPreview(preview))requestHeaders.set(MANUAL_PREVIEW_HEADER,preview!);
+   const staffReq=new NextRequest(req,{headers:requestHeaders});
+   const res=noindex(intl(staffReq));res.headers.set('Cache-Control','private, no-store');return res;
  }
  // The old public application is unchanged when the new CMS mode is off.
  if(staffPath(decoded))return NextResponse.next();

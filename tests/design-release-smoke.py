@@ -57,6 +57,7 @@ with sync_playwright() as p:
     assert invalid.status==403
     page=context.new_page();page.on('dialog',lambda d:d.accept())
     page.goto(base+'/cms',wait_until='domcontentloaded')
+    page.get_by_role('button',name=re.compile('^Design releases')).click()
     expect(page.get_by_role('button',name='Validate latest code patch for a design release')).to_be_visible(timeout=45000)
     page.get_by_role('button',name='Validate latest code patch for a design release').click()
     expect(page.get_by_text('Validated design candidate saved. It is not published.')).to_be_visible()

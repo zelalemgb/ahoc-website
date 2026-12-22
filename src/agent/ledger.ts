@@ -115,3 +115,9 @@ export async function chatHistory(user:string){
 export async function supersedeDraft(user:string,id:string){
  await ready();await sql()`update ahoc_agent_job set state='superseded',updated_at=now() where user_id=${user} and id=${id} and state='applied'`;
 }
+
+/** The most recent still-editable agent draft for this account, not a manual CMS edit. */
+export async function recentAppliedJob(user:string){
+ await ready();const [r]=await sql()`select id,mode,state,charged_cents,result,prompt,created_at,previous_preview_id from ahoc_agent_job where user_id=${user} and state='applied' order by updated_at desc limit 1`;
+ return r??null;
+}

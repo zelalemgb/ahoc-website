@@ -332,6 +332,8 @@ export interface Page {
   _status?: ('draft' | 'published') | null;
 }
 /**
+ * Save Draft preserves a private revision. Preview shows the saved draft; Publish updates the website.
+ *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "site-copy".
  */
@@ -629,6 +631,8 @@ export interface PayloadMigrationsSelect<T extends boolean = true> {
   createdAt?: T;
 }
 /**
+ * Save Draft preserves changes privately. Preview the saved draft or Publish to update the website.
+ *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "website-settings".
  */

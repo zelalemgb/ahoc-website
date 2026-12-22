@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { notFound, redirect } from 'next/navigation';
 import {cookies} from 'next/headers';
-import {previewTarget,PREVIEW_COOKIE} from '@/agent/preview';
+import {previewTarget,manualPreviewTarget,PREVIEW_COOKIE} from '@/agent/preview';
 import { NextIntlClientProvider } from 'next-intl';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Archivo, Archivo_Black, Noto_Sans_Ethiopic } from 'next/font/google';
@@ -84,7 +84,8 @@ export default async function LocaleLayout({
   }
   setRequestLocale(locale);
   const user=kind==='staff'?await cmsUser():null;
-  const previewJob=user&&await previewTarget(String(user.id))?(await cookies()).get(PREVIEW_COOKIE)?.value:undefined;
+  const manual=user?await manualPreviewTarget(String(user.id)):null;
+  const previewJob=user&&!manual&&await previewTarget(String(user.id))?(await cookies()).get(PREVIEW_COOKIE)?.value:undefined;
   const [settings,pages]=await Promise.all([cmsFetch<SiteSettings|null>({query:SITE_SETTINGS_QUERY,fallback:null}),cmsFetch<PageEntry[]>({query:PAGES_QUERY,fallback:[]})]);
 
   return (
@@ -94,6 +95,7 @@ export default async function LocaleLayout({
     >
       <body className="flex min-h-screen flex-col" data-ahoc-preview-job={previewJob}>
         <DesignStyle locale={locale}/>
+        {manual&&<div className="bg-maroon text-white text-sm px-5 py-2" role="status">Private CMS draft preview · Saved changes only · Not published</div>}
         <NextIntlClientProvider>
           <Header settings={settings} pages={pages}/>
           <main className="flex-1">{children}</main>
