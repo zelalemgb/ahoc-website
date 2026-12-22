@@ -25,11 +25,13 @@ job=str(uuid.uuid4());patch='--- a/src/app/staff-design.css\n+++ b/src/app/staff
 def literal(s):return "'"+s.replace("'","''")+"'"
 res=literal(json.dumps({'reply':'Synthetic design proposal','patch':patch})); owner=literal(user);jid=literal(job)
 subprocess.run([psql,db,'-X','-v','ON_ERROR_STOP=1','-q','-c',f"INSERT INTO ahoc_agent_job(id,user_id,mode,state,reserved_cents,charged_cents,result) VALUES({jid},{owner},'code','complete',0,0,{res}::jsonb); INSERT INTO ahoc_design_baseline(job_id,owner_id,revision_id,schema_version,digest,tokens) SELECT {jid},{owner},id,schema_version,digest,tokens FROM ahoc_design_active WHERE singleton"],check=True)
-assert call(endpoint,{'action':'prepare','jobId':job},origin='https://elsewhere.invalid')[0]==403
-candidate=get(endpoint,{'action':'prepare','jobId':job})['candidate'];digest=candidate['digest'];assert candidate['changes'][0]['after']==24
+assert call(endpoint,{'action':'prepare-preview','jobId':job},origin='https://elsewhere.invalid')[0]==403
+automatic=get(endpoint,{'action':'prepare-preview','jobId':job});assert automatic['previewReady'] is True
+candidate=automatic['candidate'];digest=candidate['digest'];assert candidate['changes'][0]['after']==24
+assert get(endpoint)['active']['id']=='initial-v1' # auto preview must not publish
 reviewed=['en-desktop','en-mobile','am-desktop','am-mobile'];approve={'action':'publish','id':job,'digest':digest,'reviewed':reviewed}
 assert call(endpoint,approve)[0]==409
-get(endpoint,{'action':'preview','id':job,'digest':digest})
+print('PASS automatic validate + preview, publication unchanged',flush=True)
 for i,view in enumerate(reviewed):
  loc,viewport=view.split('-');s,html=call(f'/{loc}/design-review?viewport={viewport}');assert s==200,(s,html[:400]);assert f'data-design-digest="{digest}"' in html and f'data-design-viewport="{viewport}"' in html and '--ahoc-hero-card-padding-mobile: 24px' in html
  if i==0:

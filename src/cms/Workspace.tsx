@@ -1,138 +1,162 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback,useEffect,useRef,useState } from 'react';
 import { DesignReleasePanel } from './DesignReleasePanel';
 import { PublicLaunchControl } from './PublicLaunchControl';
+import './workspace.css';
 
 type Draft={collection:'events'|'stories';title:string;slug:string;category:string|null;startDate:string|null;endDate:string|null;publishedAt:string|null;venue:string|null;summary:string|null;body:string|null;locale:string};
 type Result={reply?:string;draft?:Draft|null;settings?:Record<string,unknown>|null;textEdit?:{key:string;locale:string;value:string}|null;patch?:string|null;draftUrl?:string;chargeNote?:string};
-type Job={id:string;state:string;result?:Result;error?:string;chargedCents?:number};
+type Mode='content'|'code';
+type Job={id:string;state:string;mode?:Mode;prompt?:string|null;result?:Result;error?:string;chargedCents?:number;created_at?:string};
+type Turn={id:string;prompt?:string|null;mode?:Mode;state:string;reply?:string|null;draft_url?:string|null;created_at?:string;charged_cents?:number};
 const api='/api/cms/agent';
+const proposals=(r?:Result)=>Boolean(r?.draft||r?.settings||r?.textEdit);
+const pages=[{value:'/en',label:'Home'},{value:'/en/whats-on',label:'Events'},{value:'/en/news',label:'Stories'},{value:'/en/artists',label:'Artists'},{value:'/en/spaces',label:'Spaces'},{value:'/en/about',label:'About'},{value:'/am',label:'Amharic'}];
+const suggestions=[{label:'Change the homepage',prompt:'Help me redesign the homepage. Suggest a clear improvement using the existing images and sections.'},{label:'Create an event',prompt:'Help me create an upcoming exhibition event. Ask me for any missing details.'},{label:'Adjust the design',prompt:'Reduce the homepage hero card padding on mobile to 24px, keep desktop unchanged.'}];
 async function call(payload:Record<string,unknown>) {
  const response=await fetch(api,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
  return response.json();
 }
-export function Workspace() {
- const [page,setPage]=useState('/en'),[rev,setRev]=useState(0);
- const [mode,setMode]=useState<'content'|'code'>('content'),[request,setRequest]=useState('');
+function route(prompt:string,choice:'auto'|Mode,activeMode?:Mode):Mode{
+ if(choice!=='auto')return choice;
+ if(/\b(padding|typography|font|spacing|gap|css|code|responsive|pixel|px|color|colour|animation|styling)\b/i.test(prompt))return 'code';
+ if(/\b(mobile|desktop|layout|redesign)\b/i.test(prompt)&&!/\b(upload|image|photo|event|story|article|replace text|hide section|show section)\b/i.test(prompt))return 'code';
+ if(/^(?:make it|try again|change it|instead|a little|more |less |can you make|now make)/i.test(prompt)&&activeMode)return activeMode;
+ return 'content';
+}
+function patchDownload(patch:string){const url=URL.createObjectURL(new Blob([patch],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download='ahoc-proposed.patch';a.click();URL.revokeObjectURL(url);}
+export function Workspace(){
+ const [page,setPage]=useState('/en'),[rev,setRev]=useState(0),[viewport,setViewport]=useState<'desktop'|'mobile'>('desktop');
+ const [choice,setChoice]=useState<'auto'|Mode>('auto'),[request,setRequest]=useState('');
  const [wallet,setWallet]=useState<{enabled:boolean;balanceCents:number;contentReserve:number;codeReserve:number}|null>(null);
  const [current,setCurrent]=useState<Job|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const [previewActive,setPreviewActive]=useState(false);
- const [history,setHistory]=useState<{prompt:string;reply:string}[]>([]);
- useEffect(()=>{
-   let active=true;
-   fetch(api,{credentials:'same-origin',cache:'no-store'}).then(r=>r.json()).then(d=>{
-    if(!active)return;
-    if(typeof d.balanceCents==='number'){setWallet(d);if(d.recent)setCurrent({...d.recent,chargedCents:d.recent.charged_cents});}
-   }).catch(()=>{if(active)setError('Agent availability cannot be checked. CMS editing still works.');});
-   return ()=>{active=false};
+ const [turns,setTurns]=useState<Turn[]>([]),[pending,setPending]=useState<{prompt:string;mode:Mode}|null>(null);
+ const [previewJob,setPreviewJob]=useState<Job|null>(null);
+ const [previewId,setPreviewId]=useState<string|null>(null),[previewLoaded,setPreviewLoaded]=useState(false),[previewStatus,setPreviewStatus]=useState('');
+ const [autoCodeId,setAutoCodeId]=useState<string|undefined>(),[candidateActive,setCandidateActive]=useState(false),[mobileTab,setMobileTab]=useState<'chat'|'preview'>('chat');
+ const [details,setDetails]=useState(false),[expanded,setExpanded]=useState(false);
+ const transcript=useRef<HTMLDivElement>(null),iframe=useRef<HTMLIFrameElement>(null),composer=useRef<HTMLTextAreaElement>(null),frameBox=useRef<HTMLDivElement>(null);
+ const [frameFit,setFrameFit]=useState({scale:1,height:650});
+ const seenAuto=useRef(new Set<string>()),polling=useRef(false),isMounted=useRef(true),latest=useRef<Job|null>(null),previewRef=useRef<string|null>(null);
+ const updateBalance=useCallback((d:{balanceCents?:number})=>{if(typeof d.balanceCents==='number')setWallet(w=>w?{...w,balanceCents:d.balanceCents!}:w)},[]);
+ const record=useCallback((j:Job)=>{latest.current=j;setCurrent(j);setTurns(old=>{const item:Turn={id:j.id,prompt:j.prompt,mode:j.mode,state:j.state,reply:j.result?.reply??j.error,draft_url:j.result?.draftUrl,created_at:j.created_at,charged_cents:j.chargedCents};const found=old.find(i=>i.id===j.id);return found?old.map(i=>i.id===j.id?{...i,...Object.fromEntries(Object.entries(item).filter(([,v])=>v!==undefined))}:i):[...old,item].slice(-30)})},[]);
+ const reloadFrame=useCallback(()=>{setPreviewLoaded(false);setRev(r=>r+1)},[]);
+ const openDraft=useCallback(async(j:Job)=>{
+   setPreviewStatus('Rendering your draft…');
+   const d=await call({action:'preview',id:j.id});
+   if(d.error)throw new Error(d.error);
+   previewRef.current=j.id;setPreviewId(j.id);setPreviewJob(j);setPreviewLoaded(false);setCandidateActive(false);setPage(d.previewPage||'/en');setPreviewStatus('Draft ready · not published');setMobileTab('preview');setRev(r=>r+1);
  },[]);
+ const stage=useCallback(async(j:Job,force=false)=>{
+   if(!proposals(j.result)||!['complete','applied'].includes(j.state))return;
+   if(!force&&seenAuto.current.has(j.id))return;
+   seenAuto.current.add(j.id);setBusy(true);setError('');
+   try{
+     let staged=j;
+     if(j.state==='complete'){
+       setPreviewStatus('Saving a private CMS draft…');const d=await call({action:'apply',id:j.id});updateBalance(d);if(d.error)throw new Error(d.error);
+       staged={...j,state:'applied',result:{...j.result,draftUrl:d.draftUrl}};record(staged);
+     }
+     await openDraft(staged);
+   }catch(e){setError(e instanceof Error?e.message:'Could not show the draft. Nothing was published.');setPreviewStatus('Draft needs attention');}
+   finally{setBusy(false)}
+ },[openDraft,record,updateBalance]);
+ const onComplete=useCallback(async(j:Job)=>{
+   record(j);
+   if(j.result?.patch&&j.mode==='code'&&j.state==='complete'){
+     setPreviewStatus('Validating the coding proposal…');setAutoCodeId(j.id);setMobileTab('preview');return;
+   }
+   if(j.state==='complete'&&proposals(j.result))await stage(j);
+ },[record,stage]);
+ // Restore conversation; a prior saved draft can immediately reopen in the private preview.
  useEffect(()=>{
-   if(!current||!['running','starting'].includes(current.state))return;
-   let active=true;let timer:ReturnType<typeof setTimeout>;
+  isMounted.current=true;let active=true;
+  fetch(api,{credentials:'same-origin',cache:'no-store'}).then(r=>r.json()).then(async d=>{
+   if(!active)return;if(typeof d.balanceCents!=='number')throw Error('Agent status unavailable');setWallet(d);
+   if(Array.isArray(d.history))setTurns(d.history);
+   if(d.recent){const j:Job={...d.recent,chargedCents:d.recent.charged_cents};record(j);
+      if(j.state==='applied'&&proposals(j.result))await stage(j);
+      // A new-version request that completed during a reload gets the same automatic workflow.
+      else if(j.state==='complete'&&j.prompt)await onComplete(j);
+   }
+  }).catch(()=>{if(active)setError('Agent availability cannot be checked. CMS editing still works.')});
+  return()=>{active=false;isMounted.current=false};
+ },[record,stage,onComplete]);
+ useEffect(()=>{
+   if(!current||!['running','starting'].includes(current.state))return;let active=true;let timer:ReturnType<typeof setTimeout>;
+   const id=current.id;
    async function poll(){
-     try{
-       const d=await call({action:'poll',id:current!.id});
-       if(!active)return;
-       if(typeof d.balanceCents==='number')setWallet(w=>w?{...w,balanceCents:d.balanceCents}:w);
-       if(d.error&&!d.state){setError(d.error);timer=setTimeout(poll,7000);return;}
-       setCurrent(d);
-       if(d.state==='running'||d.state==='starting')timer=setTimeout(poll,5000);
-     }catch{if(active)timer=setTimeout(poll,7000);}
+    if(polling.current)return;polling.current=true;
+    try{const d=await call({action:'poll',id});if(!active)return;updateBalance(d);
+      if(d.error&&!d.state){setError(d.error);timer=setTimeout(poll,7000);return;}
+      const j:Job={...latest.current,...d,id};
+      if(j.state==='complete')await onComplete(j);else{record(j);if(j.error)setError(j.error);if(['running','starting'].includes(j.state))timer=setTimeout(poll,5000);}
+    }catch{if(active)timer=setTimeout(poll,7000)}finally{polling.current=false}
    }
    timer=setTimeout(poll,2500);return()=>{active=false;clearTimeout(timer)};
- },[current?.id,current?.state]); // poll follows the persisted job, not the content of its response
+ },[current?.id,current?.state,onComplete,record,updateBalance]);
+ useEffect(()=>{transcript.current?.scrollTo({top:transcript.current.scrollHeight,behavior:'smooth'})},[turns,pending,busy,previewStatus]);
+ useEffect(()=>{const el=frameBox.current;if(!el)return;const update=()=>{const width=viewport==='mobile'?390:1200;const scale=Math.max(.2,Math.min(1,(el.clientWidth-24)/width));setFrameFit({scale,height:Math.max(650,(el.clientHeight-24)/scale)});};update();const observer=new ResizeObserver(update);observer.observe(el);return()=>observer.disconnect()},[viewport,candidateActive,expanded]);
  const running=current?.state==='running'||current?.state==='starting';
  const blocked=current?.state==='uncertain';
  async function send(){
-   if(!request.trim()||busy||running||blocked)return;
-   setBusy(true);setError('');
-   const p=request.trim();
+   const prompt=request.trim();if(!prompt||busy||running||blocked||!wallet?.enabled)return;
+   const mode=route(prompt,choice,current?.mode);setBusy(true);setError('');setPending({prompt,mode});setRequest('');setDetails(false);setPreviewStatus(mode==='code'?'Codex is preparing a design proposal…':'Working on your request…');
    try{
-     const d=await call({action:'chat',mode,prompt:p,history:history.slice(-3).map(h=>h.prompt+'\n'+h.reply).join('\n').slice(-6000)});
-     if(typeof d.balanceCents==='number')setWallet(w=>w?{...w,balanceCents:d.balanceCents}:w);
-     if(d.id)setCurrent(d);
-     if(d.error)setError(d.error);
-     else{setRequest('');setPreviewActive(false);if(d.result?.reply)setHistory(h=>[...h,{prompt:p,reply:d.result.reply}]);}
-   }catch{setError('The request could not be confirmed. Refresh before trying again.');}
-   finally{setBusy(false);}
+    const history=turns.filter(t=>t.prompt&&t.reply).slice(-4).map(t=>`User: ${t.prompt}\nAgent: ${t.reply}`).join('\n').slice(-6000);
+    const d=await call({action:'chat',mode,prompt,history,previousPreviewId:previewRef.current||undefined});updateBalance(d);
+    if(d.id){const j:Job={...d,id:d.id,mode,prompt,created_at:new Date().toISOString()};setPending(null);await onComplete(j);if(d.error)setError(d.error)}
+    else{setRequest(prompt);setPending(null);if(d.error)throw new Error(d.error);throw new Error('Request not confirmed. Refresh before retrying.');}
+    if(!d.result?.draft&&!d.result?.settings&&!d.result?.textEdit&&!d.result?.patch&&d.state==='complete')setPreviewStatus(previewRef.current?'Existing draft · not published':'No website change requested or proposed.');
+   }catch(e){setError(e instanceof Error?e.message:'Request could not be confirmed. Refresh before retrying.');setPending(null);setPreviewStatus('Nothing published');}
+   finally{setBusy(false)}
  }
- async function apply(){
-   if(!current||busy)return;
-   setBusy(true);setError('');
-   try{const d=await call({action:'apply',id:current.id});if(d.error)setError(d.error);else if(d.draftUrl)setCurrent(c=>c?{...c,state:'applied',result:{...c.result,draftUrl:d.draftUrl}}:c);}
-   catch{setError('The draft save could not be verified. Check the CMS before retrying.');}
-   finally{setBusy(false);}
- }
- async function showPreview(){
-   if(!current||busy)return;
-   setBusy(true);setError('');
-   try{const d=await call({action:'preview',id:current.id});if(d.error)setError(d.error);else{setPreviewActive(true);setPage(d.previewPage);setRev(r=>r+1);}}
-   catch{setError('Preview could not be opened.');}finally{setBusy(false);}
- }
- async function clearPreview(){
-    await call({action:'clearPreview'});setPreviewActive(false);setRev(r=>r+1);
+ async function closeDraft(){
+   try{const d=await call({action:'clearPreview'});if(d.error)throw Error(d.error);previewRef.current=null;setPreviewId(null);setPreviewJob(null);setPreviewStatus('Current published website');reloadFrame()}catch{setError('Could not close the preview. Refresh to retry.');}
  }
  async function publish(){
-   if(!current||busy||!previewActive)return;
-   if(!window.confirm('Publish the reviewed change to the AHOC staging website? This does not change the public domain.'))return;
+   const j=previewJob;if(!j||j.id!==previewId||busy||!previewLoaded)return;
+   if(!window.confirm('Publish this exact reviewed content change? It will update the staff website and the public site if it has been launched.'))return;
    setBusy(true);setError('');
-   try{const d=await call({action:'publish',id:current.id});if(d.error)setError(d.error);else{setCurrent(c=>c?{...c,state:'published'}:c);setPreviewActive(false);setRev(r=>r+1);}}
-   catch{setError('Publication could not be verified. Check the CMS before trying again.');}
-   finally{setBusy(false);}
+   try{const d=await call({action:'publish',id:j.id});if(d.error)throw Error(d.error);if(latest.current?.id===j.id)record({...j,state:'published'});else setTurns(old=>old.map(t=>t.id===j.id?{...t,state:'published'}:t));previewRef.current=null;setPreviewId(null);setPreviewJob(null);setPreviewStatus('Approved change published');reloadFrame();}
+   catch(e){setError(e instanceof Error?e.message:'Publication could not be verified. Check the CMS before trying again.')}
+   finally{setBusy(false)}
  }
- function downloadPatch(){
-   if(!current?.result?.patch)return;
-   const url=URL.createObjectURL(new Blob([current.result.patch],{type:'text/plain'}));
-   const a=document.createElement('a');a.href=url;a.download='ahoc-proposed.patch';a.click();URL.revokeObjectURL(url);
+ const onCandidate=useCallback((active:boolean)=>{setCandidateActive(active);if(active){previewRef.current=null;setPreviewId(null);setPreviewJob(null);setPreviewStatus('Design candidate · not published');setMobileTab('preview');}else{setRev(r=>r+1)}},[]);
+ const onDesignPublished=useCallback(()=>{setPreviewStatus('Approved design published');setPreviewId(null);setPreviewJob(null);previewRef.current=null;reloadFrame()},[reloadFrame]);
+ function frameLoaded(){
+   if(!previewId){setPreviewLoaded(true);return}
+   try{const doc=iframe.current?.contentDocument;setPreviewLoaded(doc?.body?.getAttribute('data-ahoc-preview-job')===previewId&&Boolean(doc.querySelector('main')))}catch{setPreviewLoaded(false)}
  }
- const draft=current?.result?.draft;
- const settings=current?.result?.settings;const textEdit=current?.result?.textEdit;
- const hasProposal=Boolean(draft||settings||textEdit);
- return <section style={{marginBottom:'24px',display:'grid',gap:'16px'}}>
-  <div><h2>AHOC website workspace</h2><p>Manage existing content, review proposals and publish with the staff account. Published changes appear immediately in this workspace and on the public website once staff launch it.</p></div>
-  <PublicLaunchControl />
-  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:'16px'}}>
-   <div style={{border:'1px solid var(--theme-elevation-150)',borderRadius:'8px',overflow:'hidden'}}><div style={{padding:'12px',display:'flex',gap:'8px',alignItems:'center'}}><strong>{previewActive?'Draft preview · not published':'Website preview'}</strong>
-    <select value={page} onChange={e=>{setPage(e.target.value);setRev(r=>r+1)}}><option value="/en">Home</option><option value="/en/whats-on">Events</option><option value="/en/news">Stories</option><option value="/en/artists">Artists</option><option value="/am">Amharic</option></select><button onClick={()=>setRev(r=>r+1)}>Refresh</button>{previewActive&&<button onClick={clearPreview}>Exit draft preview</button>}</div>
-    <iframe src={page} key={rev} title="AHOC website preview" style={{border:0,width:'100%',height:'650px',background:'#f6f1e7'}}/>
-   </div>
-   <div style={{border:'1px solid var(--theme-elevation-150)',padding:'20px',borderRadius:'8px',display:'flex',flexDirection:'column',gap:'15px'}}>
-    <h3>Website agent</h3>
-    <label>Mode <select value={mode} onChange={e=>setMode(e.target.value as 'content'|'code')} disabled={running||busy}>
-      <option value="content">Content & design assistant · OpenAI Luna</option>
-      <option value="code">Coding proposals · Managed Codex</option>
-    </select></label>
-    <div style={{border:'1px solid var(--theme-elevation-150)',padding:'10px'}}>
-      <p>Agent allowance</p><strong style={{fontSize:'24px'}}>{wallet?'$'+(wallet.balanceCents/100).toFixed(2):'Checking…'}</strong>
-      <p>{wallet?.enabled?'Paid requests are available within your allowance.':'Agent requests paused. Regular content editing is available.'}</p>
-      {wallet?.enabled&&<p>Editorial request reserves up to {(wallet.contentReserve/100).toFixed(2)} USD. Coding proposals hold {(wallet.codeReserve/100).toFixed(2)} USD; the first coding session has a conservative provider budget.</p>}
+ const currentDraft=current?.state==='applied'&&proposals(current.result);
+ const canPublish=previewJob?.state==='applied'&&previewId===previewJob.id&&previewLoaded&&!busy;
+ const draft=current?.result?.draft;const settings=current?.result?.settings;const textEdit=current?.result?.textEdit;
+ return <section className={'ahoc-workspace'+(expanded?' ahoc-workspace--expanded':'')} aria-label="AHOC website workspace">
+  <header className="ahoc-workspace__top"><div className="ahoc-brand"><span className="ahoc-brand__symbol" aria-hidden="true">A</span><div><strong>Website studio</strong><small>Addis House of Culture</small></div></div><div className="ahoc-top-actions"><span className="ahoc-credit" title="Shared agent allowance">{wallet?'$'+(wallet.balanceCents/100).toFixed(2):'…'} <span>credit</span></span><button className="ahoc-icon-btn" aria-label={expanded?'Exit full screen':'Expand workspace'} onClick={()=>setExpanded(v=>!v)}>{expanded?'↙':'↗'}</button></div></header>
+  <nav className="ahoc-mobile-tabs" aria-label="Workspace panels"><button aria-pressed={mobileTab==='chat'} onClick={()=>setMobileTab('chat')}>Conversation</button><button aria-pressed={mobileTab==='preview'} onClick={()=>setMobileTab('preview')}>Website preview</button></nav>
+  <div className="ahoc-workspace__grid" data-mobile-tab={mobileTab}>
+   <section className="ahoc-chat" aria-label="Website agent conversation">
+    <div className="ahoc-panel-title"><span>Website agent</span><span className="ahoc-muted">{running?'Working':wallet?.enabled?'Ready':'Editing available'}</span></div>
+    <div className="ahoc-transcript" ref={transcript} role="log" aria-live="polite">
+     {!turns.length&&!pending&&<div className="ahoc-empty"><span className="ahoc-empty__mark" aria-hidden="true">✳</span><h3>What would you like to change?</h3><p>Write a request. I’ll show supported changes in the website preview before you publish.</p><div className="ahoc-suggestions">{suggestions.map(s=><button key={s.label} onClick={()=>{setRequest(s.prompt);composer.current?.focus()}}>{s.label}<span aria-hidden="true">↗</span></button>)}</div></div>}
+     {turns.map(t=><div className="ahoc-turn" key={t.id}>
+      {t.prompt?<div className="ahoc-message-user"><p>{t.prompt}</p></div>:<div className="ahoc-legacy-note">Earlier agent request</div>}
+      <div className="ahoc-message-agent"><div className="ahoc-agent-avatar" aria-hidden="true">✳</div><div className="ahoc-message-body"><span className="ahoc-agent-name">{t.mode==='code'?'Codex':'AHOC assistant'}</span><p>{t.reply||(['starting','running'].includes(t.state)?'Preparing your change…':t.state==='failed'?'The request failed before completion.':'Waiting for the response…')}</p>{t.state==='applied'&&<span className="ahoc-message-tag">Draft saved</span>}{t.state==='published'&&<span className="ahoc-message-tag ahoc-message-tag--published">Published</span>}{t.state==='superseded'&&<span className="ahoc-message-tag">Revised</span>}{t.draft_url&&t.id!==current?.id&&<a className="ahoc-text-link" href={t.draft_url}>Open in CMS</a>}</div></div>
+     </div>)}
+     {pending&&<div className="ahoc-turn"><div className="ahoc-message-user"><p>{pending.prompt}</p></div><div className="ahoc-message-agent"><div className="ahoc-agent-avatar" aria-hidden="true">✳</div><div className="ahoc-message-body"><span className="ahoc-agent-name">{pending.mode==='code'?'Codex':'AHOC assistant'}</span><span className="ahoc-thinking">Working on your request<span>…</span></span></div></div></div>}
+     {current?.result&&(draft||settings||textEdit||current.result.patch)&&<div className="ahoc-artifact"><button className="ahoc-artifact-title" aria-expanded={details} onClick={()=>setDetails(v=>!v)}><span>{current.result.patch?'Code proposal':draft?`${draft.collection==='events'?'Event':'Story'} · ${draft.title}`:settings?'Homepage settings':'Website text change'}</span><span>{details?'⌃':'⌄'}</span></button>{details&&<div className="ahoc-artifact-body">{draft&&<><p>{draft.startDate||draft.publishedAt}</p><p>{draft.venue}</p><p>{draft.summary}</p><p>{draft.body}</p></>}{settings&&<ul>{Object.entries(settings).filter(([,v])=>v!==null).map(([k,v])=><li key={k}>{k}: {String(v)}</li>)}</ul>}{textEdit&&<><small>{textEdit.key} · {textEdit.locale}</small><p>{textEdit.value}</p></>}{current.result.patch&&<><pre>{current.result.patch}</pre><button onClick={()=>patchDownload(current.result!.patch!)}>Download patch</button></>}</div>}{current.result.draftUrl&&<a className="ahoc-text-link" href={current.result.draftUrl}>Edit draft in CMS ↗</a>}{current.state==='complete'&&proposals(current.result)&&<button disabled={busy} onClick={()=>stage(current,true)}>Open draft preview</button>}</div>}
+     {error&&<p role="alert" className="ahoc-error">{error}</p>}{blocked&&<p role="alert" className="ahoc-error">The previous request needs reconciliation before another paid request. No automatic retry.</p>}
     </div>
-    <p>{mode==='content'?'Ask for an event or story, change a text, choose an uploaded image, turn on a feature, or adjust the existing design. Review the proposal and rendered preview, then approve publication.':'Ask for a website layout or feature change. Codex edits an isolated frontend snapshot and returns a proposed patch. Supported design changes can be previewed and published below after staff approval; other code changes remain proposals. It cannot modify payment or account systems.'}</p>
-    <textarea rows={5} maxLength={4000} value={request} onChange={e=>setRequest(e.target.value)} placeholder={mode==='content'?'Draft an event for our film screening…':'Adjust the homepage hero layout…'} />
-    <button disabled={!wallet?.enabled||busy||running||blocked||!request.trim()} onClick={send}>{busy?'Sending…':running?'Agent working…':'Send request'}</button>
-    {error&&<p role="alert">{error}</p>}
-    {current?.state==='uncertain'&&<p role="alert">This request needs reconciliation before new paid work can start. No automatic retry.</p>}
-    {running&&<p role="status">Coding job running in its own sandbox. You can leave this page and return to check it.</p>}
-    {current?.result&&<section aria-label="Agent result" style={{display:'grid',gap:'8px',borderTop:'1px solid var(--theme-elevation-150)',paddingTop:'10px'}}>
-      <h4>Agent response</h4><p style={{whiteSpace:'pre-wrap'}}>{current.result.reply}</p>
-      {draft&&<div style={{border:'1px solid var(--theme-elevation-150)',padding:'10px'}}>
-        <strong>{draft.title}</strong><p>{draft.collection} · {draft.locale}</p>
-        {draft.startDate&&<p>{draft.startDate} to {draft.endDate}</p>}
-        {draft.venue&&<p>{draft.venue}</p>}<p>{draft.summary}</p><p style={{whiteSpace:'pre-wrap'}}>{draft.body}</p>
-
-      </div>}
-      {settings&&<div style={{border:'1px solid var(--theme-elevation-150)',padding:'10px'}}><strong>Proposed homepage / design changes</strong><ul>{Object.entries(settings).filter(([,v])=>v!==null).map(([k,v])=><li key={k}>{k}: {String(v)}</li>)}</ul></div>}
-      {textEdit&&<div style={{border:'1px solid var(--theme-elevation-150)',padding:'10px'}}><strong>Proposed text edit: {textEdit.key} ({textEdit.locale})</strong><p style={{whiteSpace:'pre-wrap'}}>{textEdit.value}</p></div>}
-      {hasProposal&&current.state==='complete'&&<button disabled={busy} onClick={apply}>Save as CMS draft (not published)</button>}
-      {current.state==='applied'&&<><button disabled={busy} onClick={showPreview}>Preview saved draft on website</button><button disabled={busy||!previewActive} onClick={publish}>Approve and publish reviewed change</button>{current.result.draftUrl&&<a href={current.result.draftUrl}>Open saved draft in CMS</a>}</>}
-      {current.state==='published'&&<p role="status">Approved change published. The website preview has refreshed; public visitors see it once the site is launched.</p>}
-      {current.result.patch&&<><p>The code patch is a proposal. Use Validated design releases below for a permitted token-only patch; other source changes require a developer.</p><button onClick={downloadPatch}>Download proposed patch</button><details><summary>Inspect patch</summary><pre style={{maxHeight:'240px',overflow:'auto',whiteSpace:'pre-wrap'}}>{current.result.patch}</pre></details></>}
-      {typeof current.chargedCents==='number'&&<p>Allowance charged: ${(current.chargedCents/100).toFixed(2)}. {current.result.chargeNote}</p>}
-    </section>}
-    <p style={{fontSize:'12px'}}>Other coding providers can be configured later. No provider credentials are exposed to staff.</p>
-   </div>
+    <form className="ahoc-composer" onSubmit={e=>{e.preventDefault();void send()}}><textarea ref={composer} rows={3} maxLength={4000} value={request} onChange={e=>setRequest(e.target.value)} placeholder="Describe a change to your website…" aria-label="Message the website agent" onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}/><div className="ahoc-composer__footer"><label className="ahoc-mode"><span className="ahoc-sr-only">Mode</span><select value={choice} onChange={e=>setChoice(e.target.value as 'auto'|Mode)} disabled={running||busy}><option value="auto">Auto · Website agent</option><option value="content">Content & design</option><option value="code">Codex · Code</option></select></label><button type="submit" className="ahoc-send" aria-label="Send request" disabled={!wallet?.enabled||busy||running||blocked||!request.trim()}>{busy||running?<span aria-hidden="true">…</span>:<span aria-hidden="true">↑</span>}</button></div><div className="ahoc-composer-caption">{wallet?.enabled?'Drafts render automatically. You decide when to publish.':'AI paused. Manual editing remains available.'}</div></form>
+   </section>
+   <section className="ahoc-preview" aria-label="Website preview">
+    <div className="ahoc-preview-toolbar"><div><div className="ahoc-preview-title">Website preview</div><span className={'ahoc-status'+(previewId||candidateActive?' ahoc-status--draft':'')}>{previewId||candidateActive?'Unpublished draft':'Published workspace'}</span></div><div className="ahoc-preview-actions"><button aria-label="Desktop preview" aria-pressed={viewport==='desktop'} onClick={()=>setViewport('desktop')}>Desktop</button><button aria-label="Mobile preview" aria-pressed={viewport==='mobile'} onClick={()=>setViewport('mobile')}>Mobile</button><button aria-label="Refresh website preview" onClick={reloadFrame}>↻</button></div></div>
+    <div className="ahoc-preview-bar"><select aria-label="Website page" value={page} onChange={e=>{setPage(e.target.value);reloadFrame()}}>{!pages.some(p=>p.value===page)&&<option value={page}>Current draft</option>}{pages.map(p=><option value={p.value} key={p.value}>{p.label}</option>)}</select><span role="status" className="ahoc-preview-status">{previewStatus||'Your existing website'}</span>{previewJob?.state==='applied'&&previewId===previewJob.id&&<button className="ahoc-primary" disabled={!canPublish} onClick={()=>void publish()}>Publish reviewed change</button>}{previewId&&<button className="ahoc-text-link" onClick={()=>void closeDraft()}>Close draft</button>}{currentDraft&&!previewId&&<button onClick={()=>void stage(current!,true)}>Reopen draft</button>}</div>
+    <div ref={frameBox} className={'ahoc-preview-frame ahoc-preview-frame--'+viewport} hidden={candidateActive}><div className="ahoc-preview-fit" style={{width:(viewport==='mobile'?390:1200)*frameFit.scale,height:frameFit.height*frameFit.scale}}><iframe src={page} key={rev} ref={iframe} title="AHOC website preview" onLoad={frameLoaded} style={{width:viewport==='mobile'?390:1200,height:frameFit.height,transform:`scale(${frameFit.scale})`,transformOrigin:'top left'}}/></div></div>
+    <div className="ahoc-design-panel"><DesignReleasePanel jobId={current?.result?.patch&&current.state==='complete'?current.id:undefined} autoPreviewJobId={autoCodeId} resetKey={previewId} onCandidatePreview={onCandidate} onPublished={onDesignPublished}/></div>
+    <details className="ahoc-launch"><summary>Public website & release settings</summary><PublicLaunchControl/></details>
+   </section>
   </div>
-  <DesignReleasePanel jobId={current?.result?.patch&&current.state==='complete'?current.id:undefined} onPublished={()=>{setPreviewActive(false);setRev(r=>r+1);}}/>
  </section>
 }

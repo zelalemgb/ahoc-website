@@ -12,6 +12,7 @@ const uuid=z.string().uuid(), digest=z.string().regex(/^[a-f0-9]{64}$/);
 const fourViews=['en-desktop','en-mobile','am-desktop','am-mobile'] as const;
 const schema=z.discriminatedUnion('action',[
  z.object({action:z.literal('prepare'),jobId:uuid}),
+ z.object({action:z.literal('prepare-preview'),jobId:uuid}),
  z.object({action:z.literal('rollback'),revisionId:z.union([uuid,z.literal('initial-v1')])}),
  z.object({action:z.literal('preview'),id:uuid,digest}),
  z.object({action:z.literal('publish'),id:uuid,digest,reviewed:z.array(z.enum(fourViews)).length(4).refine(v=>new Set(v).size===4)}),
@@ -42,6 +43,15 @@ export async function POST(req:NextRequest){
  try{
    switch(data.action){
     case 'prepare':return reply({candidate:await prepareDesignCandidate(owner,data.jobId)});
+    case 'prepare-preview':{
+      const candidate=await prepareDesignCandidate(owner,data.jobId);
+      if(candidate.state!=='pending')return reply({candidate,previewReady:false});
+      const nonce=await beginDesignPreview(owner,candidate.id,candidate.digest);
+      const response=reply({candidate,previewReady:true});
+      response.cookies.delete(PREVIEW_COOKIE);
+      response.cookies.set(DESIGN_PREVIEW_COOKIE,nonce,{httpOnly:true,sameSite:'strict',secure:!['localhost','127.0.0.1'].includes(req.nextUrl.hostname),path:'/',maxAge:900});
+      return response;
+    }
     case 'rollback':return reply({candidate:await prepareRollback(owner,data.revisionId)});
     case 'preview':{
       const nonce=await beginDesignPreview(owner,data.id,data.digest);

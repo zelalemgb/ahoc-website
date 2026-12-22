@@ -12,35 +12,63 @@ async function post(body:Record<string,unknown>){
  const r=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  return r.json();
 }
-export function DesignReleasePanel({jobId,onPublished}:{jobId?:string;onPublished:()=>void}){
+export function DesignReleasePanel({jobId,autoPreviewJobId,onCandidatePreview,onPublished,resetKey}:{jobId?:string;autoPreviewJobId?:string;resetKey?:string|null;onCandidatePreview?:(active:boolean)=>void;onPublished:()=>void}){
  const [data,setData]=useState<ReleaseState|null>(null),[candidate,setCandidate]=useState<Candidate|null>(null);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[announced,setAnnounced]=useState('');
  const [started,setStarted]=useState(false),[view,setView]=useState<View>('en-desktop'),[epoch,setEpoch]=useState(0);
  const [loaded,setLoaded]=useState(false),[reviewed,setReviewed]=useState<View[]>([]);
  const [rollbackId,setRollbackId]=useState('initial-v1');
- const iframe=useRef<HTMLIFrameElement>(null);
+ const iframe=useRef<HTMLIFrameElement>(null),frameBox=useRef<HTMLDivElement>(null);
+ const [scale,setScale]=useState(1);
+ useEffect(()=>{if(!started||!frameBox.current)return;const el=frameBox.current;const update=()=>setScale(Math.max(.2,Math.min(1,(el.clientWidth-2)/(view.endsWith('mobile')?390:1200))));update();const observer=new ResizeObserver(update);observer.observe(el);return()=>observer.disconnect()},[started,view]);
+ const inFlight=useRef(false), attempts=useRef(new Set<string>()),generation=useRef(0);
+ const previewCallback=useRef(onCandidatePreview);
+ previewCallback.current=onCandidatePreview;
+ useEffect(()=>{previewCallback.current?.(started);return ()=>{previewCallback.current?.(false);};},[started]);
  const refresh=useCallback(async()=>{
+   const readGeneration=generation.current;
    const r=await fetch(endpoint,{credentials:'same-origin',cache:'no-store'});if(!r.ok)return;
-   const d:ReleaseState=await r.json();setData(d);setCandidate(d.candidate);
+   const d:ReleaseState=await r.json();setData(d);if(readGeneration===generation.current)setCandidate(d.candidate);
  },[]);
  useEffect(()=>{void refresh().catch(()=>setError('Could not check the design release ledger.'));},[refresh]);
  function resetPreview(){setStarted(false);setReviewed([]);setLoaded(false);}
+ useEffect(()=>{if(resetKey){resetPreview();setAnnounced('Content draft preview opened. Design candidate stays saved but unpublished.');}},[resetKey]);
+ function activatePreview(){setReviewed([]);setLoaded(false);setView('en-desktop');setEpoch(n=>n+1);setStarted(true);}
+ // The caller passes a fresh completed coding result, not a hydrated history item.
+ // Deduplicate strictly per job, even under StrictMode remounts or a tab reload.
+ useEffect(()=>{
+   if(!autoPreviewJobId||busy||inFlight.current||attempts.current.has(autoPreviewJobId))return;
+   const key='ahoc-preview-attempt:'+autoPreviewJobId;
+   try{if(sessionStorage.getItem(key))return;sessionStorage.setItem(key,'1');}catch{/* memory guard still prevents rerender duplicates */}
+   attempts.current.add(autoPreviewJobId);
+   inFlight.current=true;generation.current++;resetPreview();setCandidate(null);setBusy(true);setError('');setAnnounced('Validating design change and preparing preview…');
+   void (async()=>{
+     try{
+       const d=await post({action:'prepare-preview',jobId:autoPreviewJobId});
+       if(d.error){setError('This code patch was not previewed automatically. '+d.error);setAnnounced('');return;}
+       setCandidate(d.candidate);
+       if(d.previewReady){activatePreview();setAnnounced('Unpublished design preview ready. Review each view before publishing.');}
+       else {resetPreview();setAnnounced('This design was already released.');}
+     }catch{setError('Automatic preview could not be confirmed. Use Validate latest code patch to recover manually.');setAnnounced('');}
+     finally{inFlight.current=false;setBusy(false);}
+   })();
+ },[autoPreviewJobId,busy]);
  async function perform(body:Record<string,unknown>){
-   if(busy)return;
-   setBusy(true);setError('');setAnnounced('');
+   if(inFlight.current)return;
+   inFlight.current=true;generation.current++;setBusy(true);setError('');setAnnounced('');
    try{
       const d=await post(body);
       if(d.error){setError(d.error);return;}
       if(body.action==='prepare'||body.action==='rollback'){
         resetPreview();setCandidate(d.candidate);setAnnounced(d.candidate.state==='published'?'This candidate was already released.':'Validated design candidate saved. It is not published.');
       }else if(body.action==='preview'){
-        setReviewed([]);setLoaded(false);setView('en-desktop');setEpoch(n=>n+1);setStarted(true);
-      }else if(body.action==='clear'){resetPreview();setAnnounced('Candidate preview closed.');onPublished();}
+        activatePreview();
+      }else if(body.action==='clear'){resetPreview();setAnnounced('Candidate preview closed.');}
       else if(body.action==='publish'){
         resetPreview();await refresh();onPublished();setAnnounced('Reviewed design revision published. Previous revision can be restored by a new reviewed release.');
       }
    }catch{setError('The action could not be confirmed. Refresh before attempting again.');}
-   finally{setBusy(false);}
+   finally{inFlight.current=false;setBusy(false);}
  }
  function onLoad(){
    const frame=iframe.current;
@@ -69,26 +97,29 @@ export function DesignReleasePanel({jobId,onPublished}:{jobId?:string;onPublishe
    if(!window.confirm('Publish this exact reviewed website design? It replaces the current active visual settings, including the public website when public launch is enabled. No source code or infrastructure is deployed.'))return;
    await perform({action:'publish',id:candidate.id,digest:candidate.digest,reviewed});
  }
- if(!data&&!error)return null;
- return <section aria-label="Validated coding releases" style={{gridColumn:'1 / -1',border:'1px solid var(--theme-elevation-150)',borderRadius:8,padding:16,display:'grid',gap:12}}>
-  <h3>Validated design releases</h3>
-  <p>Codex can directly release a narrowly constrained stylesheet patch for layout, spacing and type size. The system validates the exact published baseline and permitted numeric values, then renders the real website. All other code proposals remain downloadable for developer review; arbitrary application or infrastructure code is never executed here.</p>
-  {jobId&&<div><button disabled={busy} onClick={()=>perform({action:'prepare',jobId})}>Validate latest code patch for a design release</button></div>}
+ if(!data&&!error&&!busy&&!candidate&&!announced)return null;
+ return <section aria-label="Validated coding releases" style={{minWidth:0,display:'grid',gap:9,padding:started?0:12,borderTop:started?0:'1px solid var(--theme-elevation-150)'}}>
+  <header style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}}><h3 style={{margin:0,fontSize:16}}>{started?'Design preview':'Design releases'}</h3>{started&&<span style={{fontSize:12,borderRadius:12,padding:'4px 9px',background:'var(--theme-elevation-100)'}}>Unpublished</span>}</header>
+  {!started&&<p style={{fontSize:13,margin:0}}>Supported spacing and typography patches preview automatically. Broader code proposals can be downloaded for developer review.</p>}
+  {jobId&&!started&&<div><button disabled={busy} onClick={()=>perform({action:'prepare',jobId})}>Validate latest code patch for a design release</button></div>}
   {error&&<p role="alert">{error}</p>}{announced&&<p role="status">{announced}</p>}
   {candidate&&candidate.state==='pending'&&<>
     <p><strong>{candidate.source}</strong> · Review candidate {candidate.digest.slice(0,12)}</p>
-    <ul>{candidate.changes.map(x=><li key={x.token}>{x.token.replace(/-/g,' ')}: {x.before}px → {x.after}px</li>)}</ul>
+    <details><summary>{candidate.changes.length} design changes</summary><ul>{candidate.changes.map(x=><li key={x.token}>{x.token.replace(/-/g,' ')}: {x.before}px → {x.after}px</li>)}</ul></details>
     {!started?<div><button disabled={busy} onClick={()=>perform({action:'preview',id:candidate.id,digest:candidate.digest})}>Open exact design preview</button></div>:<>
-      <p role="status">Unpublished candidate · {reviewed.length}/4 views reviewed. Review the actual site at each viewport and language. Preview expires after 15 minutes.</p>
+      <p role="status" style={{fontSize:13,margin:0}}>{reviewed.length}/4 views reviewed · English and Amharic, desktop and mobile. Preview expires after 15 minutes.</p>
       <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{views.map(v=><button type="button" key={v} aria-pressed={v===view} disabled={busy} onClick={()=>changeView(v)}>{labels[v]}{reviewed.includes(v)?' · reviewed':''}</button>)}</div>
-      <div style={{width:'100%',overflow:'auto',border:'1px solid var(--theme-elevation-150)',background:'#eee'}}>
-        <iframe key={epoch+'-'+view} ref={iframe} onLoad={onLoad} title={'Unpublished candidate: '+labels[view]}
-          src={'/'+view.slice(0,2)+'/design-review?viewport='+view.split('-')[1]+'&revision='+candidate.id+'-'+epoch}
-          style={{border:0,width:view.endsWith('mobile')?390:1200,maxWidth:'none',height:650,display:'block',background:'#f6f1e7'}}/>
+      <div ref={frameBox} style={{width:'100%',overflow:'hidden',border:'1px solid var(--theme-elevation-150)',borderRadius:9,background:'#eee',display:'flex',justifyContent:'center'}}>
+        <div style={{width:(view.endsWith('mobile')?390:1200)*scale,height:720*scale,overflow:'hidden',flexShrink:0}}>
+          <iframe key={epoch+'-'+view} ref={iframe} onLoad={onLoad} title={'Unpublished candidate: '+labels[view]}
+            src={'/'+view.slice(0,2)+'/design-review?viewport='+view.split('-')[1]+'&revision='+candidate.id+'-'+epoch}
+            style={{border:0,width:view.endsWith('mobile')?390:1200,maxWidth:'none',height:720,display:'block',background:'#f6f1e7',transform:`scale(${scale})`,transformOrigin:'top left'}}/>
+        </div>
       </div>
       <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
         <button disabled={!loaded||busy} onClick={markReviewed}>{reviewed.includes(view)?'Reviewed current view':'I reviewed this exact view'}</button>
         <button disabled={!loaded||reviewed.length!==4||busy} onClick={publish}>Approve and publish exact design revision</button>
+        {!loaded&&error&&<button disabled={busy} onClick={()=>perform({action:'preview',id:candidate.id,digest:candidate.digest})}>Open fresh preview</button>}
         <button disabled={busy} onClick={()=>perform({action:'clear'})}>Close preview without publishing</button>
       </div>
     </>}

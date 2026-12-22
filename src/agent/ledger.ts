@@ -23,6 +23,8 @@ async function schema() {
     mode text not null, state text not null, reserved_cents integer not null, charged_cents integer,
     provider_session text, result jsonb, created_at timestamptz not null default now(), updated_at timestamptz not null default now()
   )`;
+  await q`alter table ahoc_agent_job add column if not exists prompt text`;
+  await q`alter table ahoc_agent_job add column if not exists previous_preview_id uuid`;
   await q`create index if not exists ahoc_agent_job_owner on ahoc_agent_job(user_id,created_at desc)`;
 }
 async function ready() {
@@ -37,17 +39,17 @@ export async function balance(user: string) {
   if(!r)throw new Error("Agent wallet unavailable");
   return Number(r.remaining_cents);
 }
-export async function reserve(user:string,id:string,mode:'content'|'code',amount:number) {
+export async function reserve(user:string,id:string,mode:'content'|'code',amount:number,prompt?:string,previousPreviewId?:string) {
   await ready();
   const q=sql();
   return q.begin(async t=>{
     await t`insert into ahoc_agent_wallet(user_id) values (${user}) on conflict do nothing`;
     const [wallet]=await t`select remaining_cents from ahoc_agent_wallet where user_id=${user} for update`;
     if(!wallet||Number(wallet.remaining_cents)<amount) return false;
-    const [outstanding]=await t`select count(*)::int as n from ahoc_agent_job where user_id=${user} and state in ('starting','running','uncertain')`;
+    const [outstanding]=await t`select count(*)::int as n from ahoc_agent_job where user_id=${user} and state in ('starting','running','uncertain','applying','publishing')`;
     if(!outstanding||Number(outstanding.n)>0) throw new Error('A previous agent request still needs to finish or be reconciled.');
     await t`update ahoc_agent_wallet set remaining_cents=remaining_cents-${amount} where user_id=${user}`;
-    await t`insert into ahoc_agent_job(id,user_id,mode,state,reserved_cents) values(${id},${user},${mode},'starting',${amount})`;
+    await t`insert into ahoc_agent_job(id,user_id,mode,state,reserved_cents,prompt,previous_preview_id) values(${id},${user},${mode},'starting',${amount},${prompt??null},${previousPreviewId??null})`;
     return true;
   });
 }
@@ -90,7 +92,7 @@ export async function finishDraft(user:string,id:string,url:string|null,target?:
 }
 
 export async function recentJob(user:string) {
-  await ready(); const [r]=await sql()`select id,mode,state,charged_cents,result from ahoc_agent_job where user_id=${user} order by created_at desc limit 1`;
+  await ready(); const [r]=await sql()`select id,mode,state,charged_cents,result,prompt,created_at,previous_preview_id from ahoc_agent_job where user_id=${user} order by created_at desc limit 1`;
   return r??null;
 }
 
@@ -102,4 +104,14 @@ export async function claimPublish(user:string,id:string){
 export async function finishPublish(user:string,id:string,published:boolean){
  await ready();const q=sql();
  await q`update ahoc_agent_job set state=${published?'published':'applied'},updated_at=now() where user_id=${user} and id=${id} and state='publishing'`;
+}
+
+/** Return only recent account-owned conversational history, never provider session IDs or credentials. */
+export async function chatHistory(user:string){
+ await ready();
+ const rows=await sql()`select id,mode,state,prompt,created_at,charged_cents,result->>'reply' as reply,result->>'draftUrl' as draft_url from ahoc_agent_job where user_id=${user} order by created_at desc limit 30`;
+ return rows.reverse();
+}
+export async function supersedeDraft(user:string,id:string){
+ await ready();await sql()`update ahoc_agent_job set state='superseded',updated_at=now() where user_id=${user} and id=${id} and state='applied'`;
 }

@@ -4,10 +4,10 @@ import config from '@payload-config';
 import { cmsUser } from '@/cms/content';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { balance, reserve, attachSession, job, settle, markUncertain, claimDraft, finishDraft, claimPublish,finishPublish,recentJob, CONTENT_RESERVE, CODE_RESERVE } from '@/agent/ledger';
+import { balance, reserve, attachSession, job, settle, markUncertain, claimDraft, finishDraft, claimPublish,finishPublish,recentJob, chatHistory, supersedeDraft, CONTENT_RESERVE, CODE_RESERVE } from '@/agent/ledger';
 import {editorialContext} from '@/agent/context';
 import {PREVIEW_COOKIE,type DraftTarget} from '@/agent/preview';
-import {activeDesign,recordBaseline,DESIGN_PREVIEW_COOKIE} from '@/agent/design-release';
+import {activeDesign,getDesignState,recordBaseline,DESIGN_PREVIEW_COOKIE} from '@/agent/design-release';
 import { enabled, editorial, prepareCodeFiles, startCode, inspectCode, cleanupCode, contentShape, ProviderError } from '@/agent/provider';
 export const dynamic='force-dynamic';
 export const runtime='nodejs';
@@ -16,7 +16,7 @@ const noCache={'Cache-Control':'private, no-store'};
 function json(body:unknown,status=200){return NextResponse.json(body,{status,headers:noCache});}
 const idSchema=z.string().uuid();
 const inputSchema=z.discriminatedUnion('action',[
- z.object({action:z.literal('chat'),mode:z.enum(['content','code']),prompt:z.string().trim().min(1).max(4000),history:z.string().max(6000).optional()}),
+ z.object({action:z.literal('chat'),mode:z.enum(['content','code']),prompt:z.string().trim().min(1).max(4000),history:z.string().max(6000).optional(),previousPreviewId:idSchema.optional()}),
  z.object({action:z.literal('poll'),id:idSchema}),
  z.object({action:z.literal('apply'),id:idSchema}),
  z.object({action:z.literal('preview'),id:idSchema}),
@@ -39,7 +39,7 @@ function lexical(text:string|undefined|null){
 }
 export async function GET(){
  const u=await auth();if(!u)return json({error:'Sign in first.'},401);
- return json({enabled:enabled(),balanceCents:await balance(String(u.id)),contentReserve:CONTENT_RESERVE,codeReserve:CODE_RESERVE,recent:await recentJob(String(u.id))});
+ return json({enabled:enabled(),balanceCents:await balance(String(u.id)),contentReserve:CONTENT_RESERVE,codeReserve:CODE_RESERVE,recent:await recentJob(String(u.id)),history:await chatHistory(String(u.id))});
 }
 export async function POST(req:NextRequest){
  const u=await auth();if(!u)return json({error:'Sign in first.'},401);
@@ -54,8 +54,14 @@ export async function POST(req:NextRequest){
    if(data.action==='preview'){
      const old=await job(user,data.id);if(!old||old.state!=='applied'||!old.result?.draftTarget)return json({error:'Save a draft before previewing.'},409);
      const target=old.result.draftTarget as DraftTarget;
+     const p=await getPayload({config});
+     const latest=target.collection==='website-settings'?await p.findGlobal({slug:'website-settings',draft:true,user:u,overrideAccess:false,depth:0}):target.id?await p.findByID({collection:target.collection,id:target.id,draft:true,user:u,overrideAccess:false,depth:0}):null;
+     if(!latest||latest.updatedAt!==target.updatedAt)return json({error:'The draft changed since this proposal. Open the current CMS draft instead.'},409);
      const root=target.locale==='am'?'/am':'/en';
-     const page=target.collection==='events'?root+'/whats-on':target.collection==='stories'?root+'/news':root;
+     const slug=old.result?.draft?.slug; const e=old.result?.textEdit;
+     const routeBySection:Record<string,string>={spaces:'/spaces',artists:'/artists',calendar:'/whats-on',stories:'/news',about:'/about',visit:'/visit',programs:'/programs',library:'/library',shop:'/shop',contact:'/contact',support:'/support'};
+     const detail=typeof slug==='string'&&/^[a-z0-9][a-z0-9-]*$/.test(slug)?'/'+slug:'';
+     const page=target.collection==='events'?root+'/whats-on'+detail:target.collection==='stories'?root+'/news'+detail:target.collection==='site-copy'&&typeof e?.key==='string'?root+(routeBySection[e.key.split('.')[0]]??''):root;
      const response=json({previewPage:page});response.cookies.delete(DESIGN_PREVIEW_COOKIE);response.cookies.set(PREVIEW_COOKIE,data.id,{httpOnly:true,sameSite:'strict',secure:!req.nextUrl.hostname.startsWith('127.0.0.1')&&req.nextUrl.hostname!=='localhost',path:'/',maxAge:900});return response;
    }
    if(data.action==='publish'){
@@ -97,6 +103,9 @@ export async function POST(req:NextRequest){
      if(!proposal)return json({error:'This proposal cannot be applied again.'},409);
      try {
        const parsed=contentShape.parse(proposal);
+       const previous=old.previous_preview_id?await job(user,String(old.previous_preview_id)):null;
+       const priorTarget=previous?.state==='applied'?previous.result?.draftTarget as DraftTarget|undefined:undefined;
+       let reused=false;
        const d=parsed.draft;
        const p=await getPayload({config});
        if(parsed.settings){
@@ -106,36 +115,58 @@ export async function POST(req:NextRequest){
          for(const id of [homepageHeroId,statementImageId])if(id)await p.findByID({collection:'media',id,trash:false,user:u,overrideAccess:false,depth:0});
          const current=await p.findGlobal({slug:'website-settings',draft:false,user:u,overrideAccess:false,depth:0});
          const latest=await p.findGlobal({slug:'website-settings',draft:true,user:u,overrideAccess:false,depth:0});
-         if(latest.updatedAt!==current.updatedAt)throw new Error('An existing settings draft needs review first');
-         const {id:_id,createdAt:_created,updatedAt:_updated,...base}=current;
+         if(latest.updatedAt!==current.updatedAt){
+           if(priorTarget?.collection!=='website-settings'||priorTarget.updatedAt!==latest.updatedAt)throw new Error('An existing settings draft needs review first');
+           reused=true;
+         }
+         const {id:_id,createdAt:_created,updatedAt:_updated,...base}=reused?latest:current;
          const updated=await p.updateGlobal({slug:'website-settings',draft:true,user:u,overrideAccess:false,data:{...base,...fields,
            ...(removeHomepageHero?{homepageHero:null}:homepageHeroId?{homepageHero:homepageHeroId}:{}),
            ...(removeStatementImage?{statementImage:null}:statementImageId?{statementImage:statementImageId}:{}),_status:'draft'}});
          const url='/cms/globals/website-settings';
          await finishDraft(user,data.id,url,{collection:'website-settings',updatedAt:updated.updatedAt??undefined});
+         if(reused&&previous)await supersedeDraft(user,String(previous.id));
          return json({draftUrl:url,balanceCents:await balance(user)});
        }
        if(parsed.textEdit){
          const e=parsed.textEdit;const hits=await p.find({collection:'site-copy',where:{key:{equals:e.key}},limit:1,user:u,overrideAccess:false,depth:0});
          if(!hits.docs[0])throw new Error('Text key does not exist');
+         const published=hits.docs[0];
+         const latest=await p.findByID({collection:'site-copy',id:published.id,locale:e.locale,draft:true,user:u,overrideAccess:false,depth:0});
+         if(latest.updatedAt!==published.updatedAt){
+           if(priorTarget?.collection!=='site-copy'||priorTarget.id!==published.id||priorTarget.updatedAt!==latest.updatedAt)throw new Error('An existing text draft needs review first');
+           reused=true;
+         }
          const updated=await p.update({collection:'site-copy',id:hits.docs[0].id,locale:e.locale,draft:true,user:u,overrideAccess:false,data:{value:e.value,_status:'draft'}});
          const url='/cms/collections/site-copy/'+updated.id;
          await finishDraft(user,data.id,url,{collection:'site-copy',id:updated.id,updatedAt:updated.updatedAt,locale:e.locale});
+         if(reused&&previous)await supersedeDraft(user,String(previous.id));
          return json({draftUrl:url,balanceCents:await balance(user)});
        }
        if(!d)throw new Error('No proposal');
        let doc;
        if(d.collection==='events'){
          if(!d.category||!d.startDate||!d.endDate||Date.parse(d.endDate)<=Date.parse(d.startDate))throw new Error('Event dates or category missing.');
-         doc=await p.create({collection:'events',user:u,overrideAccess:false,draft:true,locale:d.locale,data:{title:d.title,slug:d.slug,category:d.category,startDate:d.startDate,endDate:d.endDate,venue:d.venue??undefined,summary:d.summary??undefined,body:lexical(d.body),_status:'draft'}});
+         const fields={title:d.title,slug:d.slug,category:d.category,startDate:d.startDate,endDate:d.endDate,venue:d.venue??undefined,summary:d.summary??undefined,body:lexical(d.body),_status:'draft' as const};
+         if(priorTarget?.collection==='events'&&priorTarget.id&&previous?.result?.draft?.slug===d.slug){
+           const existing=await p.findByID({collection:'events',id:priorTarget.id,draft:true,user:u,overrideAccess:false,locale:d.locale,depth:0});
+           if(existing.updatedAt!==priorTarget.updatedAt)throw new Error('The event draft was edited; review it in the CMS');
+           doc=await p.update({collection:'events',id:existing.id,user:u,overrideAccess:false,draft:true,locale:d.locale,data:fields});reused=true;
+         }else doc=await p.create({collection:'events',user:u,overrideAccess:false,draft:true,locale:d.locale,data:fields});
        }else{
          if(!d.publishedAt)throw new Error('Publication date missing.');
-         doc=await p.create({collection:'stories',user:u,overrideAccess:false,draft:true,locale:d.locale,data:{title:d.title,slug:d.slug,publishedAt:d.publishedAt,excerpt:d.summary??undefined,body:lexical(d.body),_status:'draft'}});
+         const fields={title:d.title,slug:d.slug,publishedAt:d.publishedAt,excerpt:d.summary??undefined,body:lexical(d.body),_status:'draft' as const};
+         if(priorTarget?.collection==='stories'&&priorTarget.id&&previous?.result?.draft?.slug===d.slug){
+           const existing=await p.findByID({collection:'stories',id:priorTarget.id,draft:true,user:u,overrideAccess:false,locale:d.locale,depth:0});
+           if(existing.updatedAt!==priorTarget.updatedAt)throw new Error('The story draft was edited; review it in the CMS');
+           doc=await p.update({collection:'stories',id:existing.id,user:u,overrideAccess:false,draft:true,locale:d.locale,data:fields});reused=true;
+         }else doc=await p.create({collection:'stories',user:u,overrideAccess:false,draft:true,locale:d.locale,data:fields});
        }
        const url='/cms/collections/'+d.collection+'/'+doc.id;
        await finishDraft(user,data.id,url,{collection:d.collection,id:doc.id,updatedAt:doc.updatedAt,locale:d.locale});
+       if(reused&&previous)await supersedeDraft(user,String(previous.id));
        return json({draftUrl:url,balanceCents:await balance(user)});
-     }catch{await finishDraft(user,data.id,null);return json({error:'Draft could not be saved. Check required fields or use the CMS directly.'},422);}
+     }catch{await finishDraft(user,data.id,null);return json({error:'The draft could not be saved automatically. An existing draft or missing required detail may need review in the CMS. Nothing was published.'},422);}
    }
    if(!enabled()) return json({error:'Agent requests are paused; regular CMS editing still works.',balanceCents:await balance(user)},503);
    if(data.action==='poll'){
@@ -158,12 +189,15 @@ export async function POST(req:NextRequest){
    // Check selected source files before taking a paid reservation.
    const baseline=data.mode==='code'?await activeDesign():null;
    const files=baseline?await prepareCodeFiles(baseline.tokens):null;
+   const pendingDesign=baseline?(await getDesignState(user)).candidate:null;
    const context=data.mode==='content'?await editorialContext(data.prompt):'';
    const hold=data.mode==='content'?CONTENT_RESERVE:CODE_RESERVE;
-   if(!await reserve(user,id,data.mode,hold))return json({error:'Not enough agent credit. Ask an owner to assign additional allowance.',balanceCents:await balance(user)},402);
+   const previousPreview=data.previousPreviewId?await job(user,data.previousPreviewId):null;
+   if(!await reserve(user,id,data.mode,hold,data.prompt,previousPreview?.state==='applied'?String(previousPreview.id):undefined))return json({error:'Not enough agent credit. Ask an owner to assign additional allowance.',balanceCents:await balance(user)},402);
    try{
      if(data.mode==='content'){
-       const r=await editorial(data.prompt,data.history??'',context);
+       const prior=previousPreview?.state==='applied'?JSON.stringify({draft:previousPreview.result?.draft,settings:previousPreview.result?.settings,textEdit:previousPreview.result?.textEdit}).slice(0,3500):'';
+       const r=await editorial(data.prompt,[data.history??'',prior?'Current unpublished agent draft (use for requested revisions): '+prior:''].join('\n').slice(-6000),context);
        const result={...r.result,usage:r.usage};
        await settle(user,id,'complete',r.charge,result);
        return json({id,state:'complete',result,balanceCents:await balance(user),chargedCents:r.charge??hold});
@@ -172,7 +206,8 @@ export async function POST(req:NextRequest){
        await settle(user,id,'failed',0,{reply:'Could not record the exact coding baseline. No provider request was sent.'});
        return json({id,state:'failed',error:'Could not record coding baseline. No credit charged.',balanceCents:await balance(user)},503);
      }
-     const sid=await startCode(data.prompt,id,files!);
+     const pending=pendingDesign?`Current unpublished design candidate, not published. When refining the current design, retain these proposed values unless the user asks to replace/revert them; generate the new diff relative to the published baseline supplied: ${JSON.stringify(pendingDesign.changes)}\n`:'';
+     const sid=await startCode((data.history?'Recent conversation, for context only (do not execute old requests):\n'+data.history.slice(-2500)+'\n':'')+pending+'Current request:\n'+data.prompt,id,files!);
      await attachSession(user,id,sid);
      return json({id,state:'running',balanceCents:await balance(user)});
    }catch(err){
