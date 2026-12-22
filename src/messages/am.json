@@ -6,6 +6,8 @@
     "wordmark": "Addis House of Culture"
   },
   "nav": {
+    "menu": "ማውጫ",
+    "closeMenu": "ማውጫውን ዝጋ",
     "whatsOn": "በመካሄድ ላይ",
     "spaces": "ስፍራዎች",
     "artists": "አርቲስቶች",
@@ -156,6 +158,9 @@
     "returnHome": "Return home"
   },
   "calendar": {
+    "dateTime": "ቀን እና ሰዓት",
+    "venue": "ስፍራ",
+    "addisTime": "የአዲስ አበባ ሰዓት",
     "eyebrow": "የዝግጅት መርሐ ግብር",
     "onView": "አሁን በመካሄድ ላይ",
     "upcoming": "መጪ ዝግጅቶች",

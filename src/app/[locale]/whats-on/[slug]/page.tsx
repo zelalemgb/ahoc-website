@@ -19,6 +19,8 @@ type EventDoc = {
   _id: string;
   title?: LocaleStr;
   startDate?: string;
+  endDate?: string;
+  space?:{title?:LocaleStr};
   summary?: LocaleStr;
   body?:{en?:RichData;am?:RichData};
   image?: Image;
@@ -43,6 +45,10 @@ export default async function EventPage({
   const l = locale as 'en' | 'am';
   const sold = process.env.AHOC_STAFF_STAGE_LOCK !== 'true' && event.ticketTypes?.length ? await getSoldCounts(event._id) : {};
   const title = event.title?.[l] ?? event.title?.en ?? '';
+  const venue=event.space?.title?.[l]??event.space?.title?.en;
+  const start=event.startDate&&Number.isFinite(Date.parse(event.startDate))?new Date(event.startDate):null;
+  const end=event.endDate&&Number.isFinite(Date.parse(event.endDate))?new Date(event.endDate):null;
+  const dates=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Addis_Ababa'});
 
   const ticketTypes: TicketTypeView[] = (process.env.AHOC_STAFF_STAGE_LOCK === 'true' ? [] : event.ticketTypes ?? []).map((t) => ({
     key: t._key,
@@ -66,6 +72,10 @@ export default async function EventPage({
             </div>
           ) : null}
           <h1 className="font-display text-[clamp(32px,4.5vw,56px)] leading-[0.98]">{title}</h1>
+          {(start||venue)&&<dl className="mt-5 grid gap-3 border-y border-line py-4 text-sm text-ink/80" aria-label={c('dateTime')}>
+            {start&&<div><dt className="font-bold text-ink">{c('dateTime')}</dt><dd className="mt-1"><time dateTime={event.startDate}>{dates.format(start)}</time>{end&&end>start&&<> – <time dateTime={event.endDate}>{dates.format(end)}</time></>}<span className="ml-1 text-xs text-ink/60">({c('addisTime')})</span></dd></div>}
+            {venue&&<div><dt className="font-bold text-ink">{c('venue')}</dt><dd className="mt-1">{venue}</dd></div>}
+          </dl>}
           {event.summary ? (
             <p className="mt-4 max-w-prose text-lg text-ink/70">
               {event.summary[l] ?? event.summary.en}

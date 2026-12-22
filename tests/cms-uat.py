@@ -152,7 +152,7 @@ with sync_playwright() as p:
  j=ok(agent({'action':'chat','mode':'content','prompt':'Change the hero text to STALE AGENT DRAFT','page':'/en'}))['id']
  ok(agent({'action':'apply','id':j}));ok(agent({'action':'preview','id':j}))
  patch(f'site-copy/{id}?draft=true&locale=en',{'value':'NEWER MANUAL REVISION','_status':'draft'})
- assert agent({'action':'publish','id':j}).status==409
+ assert agent({'action':'publish','id':j,'reviewPath':'/en'}).status==409
  assert get(f'site-copy/{id}?locale=en&draft=true')['value']=='NEWER MANUAL REVISION'
  patch(f'site-copy/{id}?locale=en',{'value':'NEWER MANUAL REVISION','_status':'published'})
  ok(agent({'action':'clearPreview'}))

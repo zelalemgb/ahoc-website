@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {contentReviewPath,normalizeReviewPath,matchesReviewTarget} from '../src/agent/review-target.ts';
+const hero={draftTarget:{collection:'site-copy',locale:'en' as const},textEdit:{key:'home.featured.emptyTitle'}};
+const target=contentReviewPath(hero);assert.equal(target,'/en');
+assert(matchesReviewTarget('/en','/en','job','job'));
+assert(matchesReviewTarget('/en/','/en','job','job'));
+for(const path of ['/en/whats-on','/en/spaces','/am','/coming-soon','/en/design-review','/en/../spaces'])assert(!matchesReviewTarget(path,target,'job','job'),path);
+assert(!matchesReviewTarget('/en','/en','another','job'));
+assert(!matchesReviewTarget('/en','/en',null,'job'));
+assert(!matchesReviewTarget('/bogus','/bogus','job','job'));
+assert.equal(normalizeReviewPath('/en/p/example?x=1'),null);
+assert.equal(contentReviewPath({draftTarget:{collection:'events',locale:'am'},draft:{slug:'fixture-event'}}),'/am/whats-on/fixture-event');
+assert.equal(contentReviewPath({draftTarget:{collection:'stories',locale:'en'},draft:{slug:'../invalid'}}),null);
+console.log('PASS exact page, locale and revision marker matching; unrelated pages and malformed paths rejected');

@@ -8,6 +8,7 @@ import { balance, reserve, attachSession, job, settle, markUncertain, claimDraft
 import {editorialContext} from '@/agent/context';
 import {resolveExactEdit} from '@/agent/grounding';
 import {PREVIEW_COOKIE,type DraftTarget} from '@/agent/preview';
+import {contentReviewPath,normalizeReviewPath} from '@/agent/review-target';
 import {activeDesign,getDesignState,recordBaseline,DESIGN_PREVIEW_COOKIE} from '@/agent/design-release';
 import { enabled, editorial, designProposal, prepareCodeFiles, startCode, inspectCode, cleanupCode, contentShape, ProviderError } from '@/agent/provider';
 export const dynamic='force-dynamic';
@@ -22,7 +23,7 @@ const inputSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('apply'),id:idSchema}),
  z.object({action:z.literal('preview'),id:idSchema}),
  z.object({action:z.literal('clearPreview')}),
- z.object({action:z.literal('publish'),id:idSchema}),
+ z.object({action:z.literal('publish'),id:idSchema,reviewPath:z.string().min(1).max(150)}),
 ]);
 async function auth(){const u=await cmsUser();return u&&['owner','publisher','editor'].includes(u.role)?u:null;}
 function sameOrigin(req:NextRequest){
@@ -58,11 +59,8 @@ export async function POST(req:NextRequest){
      const p=await getPayload({config});
      const latest=target.collection==='website-settings'?await p.findGlobal({slug:'website-settings',draft:true,user:u,overrideAccess:false,depth:0}):target.id?await p.findByID({collection:target.collection,id:target.id,draft:true,user:u,overrideAccess:false,depth:0}):null;
      if(!latest||latest.updatedAt!==target.updatedAt)return json({error:'The draft changed since this proposal. Open the current CMS draft instead.'},409);
-     const root=target.locale==='am'?'/am':'/en';
-     const slug=old.result?.draft?.slug; const e=old.result?.textEdit;
-     const routeBySection:Record<string,string>={spaces:'/spaces',artists:'/artists',calendar:'/whats-on',stories:'/news',about:'/about',visit:'/visit',programs:'/programs',library:'/library',shop:'/shop',contact:'/contact',support:'/support'};
-     const detail=typeof slug==='string'&&/^[a-z0-9][a-z0-9-]*$/.test(slug)?'/'+slug:'';
-     const page=target.collection==='events'?root+'/whats-on'+detail:target.collection==='stories'?root+'/news'+detail:target.collection==='site-copy'&&typeof e?.key==='string'?root+(routeBySection[e.key.split('.')[0]]??''):root;
+     const page=contentReviewPath(old.result);
+     if(!page)return json({error:'This draft has no safe review page. Review and publish it in the CMS instead.'},409);
      const response=json({previewPage:page});response.cookies.delete(DESIGN_PREVIEW_COOKIE);response.cookies.set(PREVIEW_COOKIE,data.id,{httpOnly:true,sameSite:'strict',secure:!req.nextUrl.hostname.startsWith('127.0.0.1')&&req.nextUrl.hostname!=='localhost',path:'/',maxAge:900});return response;
    }
    if(data.action==='publish'){
@@ -70,6 +68,8 @@ export async function POST(req:NextRequest){
      const previous=await job(user,data.id);
      if(previous?.state==='published')return json({published:true,balanceCents:await balance(user)});
      if(req.cookies.get(PREVIEW_COOKIE)?.value!==data.id)return json({error:'Open and review the rendered draft preview before approving publication.'},409);
+     const expected=contentReviewPath(previous?.result);
+     if(!expected||normalizeReviewPath(data.reviewPath)!==expected)return json({error:'Return to the exact content draft page and language before approving this change.'},409);
      const draft=await claimPublish(user,data.id);if(!draft?.draftTarget)return json({error:'Save and review a draft before publishing.'},409);
      const target=draft.draftTarget as DraftTarget;
      const p=await getPayload({config});

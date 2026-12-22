@@ -6,6 +6,8 @@
     "wordmark": "Addis House of Culture"
   },
   "nav": {
+    "menu": "Menu",
+    "closeMenu": "Close menu",
     "whatsOn": "What's On",
     "spaces": "Spaces",
     "artists": "Artists",
@@ -156,6 +158,9 @@
     "returnHome": "Return home"
   },
   "calendar": {
+    "dateTime": "Date and time",
+    "venue": "Venue",
+    "addisTime": "Addis Ababa time",
     "eyebrow": "Calendar",
     "onView": "On view",
     "upcoming": "Upcoming",
