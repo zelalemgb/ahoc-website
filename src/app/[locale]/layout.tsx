@@ -7,7 +7,8 @@ import { Archivo, Archivo_Black, Noto_Sans_Ethiopic } from 'next/font/google';
 import { routing, isValidLocale } from '@/i18n/routing';
 import { Header } from '@/components/layout/header';
 import { cmsUser, cmsReady, cmsFetch } from '@/cms/content';
-import { SITE_SETTINGS_QUERY } from '@/cms/queries';
+import { SITE_SETTINGS_QUERY,PAGES_QUERY } from '@/cms/queries';
+import type {SiteSettings,PageEntry} from '@/cms/editorial-types';
 import { Footer } from '@/components/layout/footer';
 
 const sans = Archivo({
@@ -74,7 +75,7 @@ export default async function LocaleLayout({
     notFound();
   }
   setRequestLocale(locale);
-  const settings = await cmsFetch<{showStoriesNavigation?: boolean} | null>({query: SITE_SETTINGS_QUERY, fallback: null});
+  const [settings,pages]=await Promise.all([cmsFetch<SiteSettings|null>({query:SITE_SETTINGS_QUERY,fallback:null}),cmsFetch<PageEntry[]>({query:PAGES_QUERY,fallback:[]})]);
 
   return (
     <html
@@ -83,9 +84,9 @@ export default async function LocaleLayout({
     >
       <body className="flex min-h-screen flex-col">
         <NextIntlClientProvider>
-          <Header showStories={settings?.showStoriesNavigation === true}/>
+          <Header settings={settings} pages={pages}/>
           <main className="flex-1">{children}</main>
-          <Footer />
+          <Footer settings={settings}/>
         </NextIntlClientProvider>
       </body>
     </html>

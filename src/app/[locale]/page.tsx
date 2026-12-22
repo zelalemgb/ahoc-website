@@ -1,5 +1,6 @@
 import { cmsFetch } from '@/cms/content';
 import { SITE_SETTINGS_QUERY } from '@/cms/queries';
+import type {SiteSettings} from '@/cms/editorial-types';
 import { setRequestLocale } from 'next-intl/server';
 import { Hero } from '@/components/sections/hero';
 import { WhatsOn } from '@/components/sections/whats-on';
@@ -14,15 +15,13 @@ export default async function HomePage({
 }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const settings = await cmsFetch<{showHomeEvents?: boolean; showHomeSpaces?: boolean} | null>({query: SITE_SETTINGS_QUERY, fallback: null});
+  const settings = await cmsFetch<SiteSettings | null>({query: SITE_SETTINGS_QUERY, fallback: null});
 
-  return (
-    <>
-      <Hero />
-      {settings?.showHomeEvents !== false && <WhatsOn />}
-      <Statement />
-      {settings?.showHomeSpaces !== false && <Spaces />}
-      <VisitBand />
-    </>
-  );
+ const blocks={
+   events:settings?.showHomeEvents!==false?<WhatsOn key="events"/>:null,
+   mission:settings?.showStatement!==false?<Statement key="mission"/>:null,
+   spaces:settings?.showHomeSpaces!==false?<Spaces key="spaces"/>:null,
+ };
+ const order: Array<keyof typeof blocks>=settings?.homeSectionOrder==='mission-first'?['mission','events','spaces']:settings?.homeSectionOrder==='spaces-first'?['spaces','events','mission']:['events','mission','spaces'];
+ return <>{settings?.showHero!==false&&<Hero/>}{order.map(k=>blocks[k])}{settings?.showVisit!==false&&<VisitBand/>}</>;
 }

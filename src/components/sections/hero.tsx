@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { getLocale, getTranslations } from 'next-intl/server';
 import type { Image } from '@/cms/types';
+import type { SiteSettings } from '@/cms/editorial-types';
 import { ButtonLink } from '@/components/ui/button';
 import { cmsFetch } from '@/cms/content';
 import { urlForImage } from '@/cms/types';
@@ -36,7 +37,7 @@ export async function Hero() {
   const [onView, upcoming, settings] = await Promise.all([
     cmsFetch<CmsEvent[]>({ query: EVENTS_ON_VIEW_QUERY, fallback: [] }),
     cmsFetch<CmsEvent[]>({ query: EVENTS_UPCOMING_QUERY, fallback: [] }),
-    cmsFetch<{homepageHero?: Image & {alt?: string}} | null>({query: SITE_SETTINGS_QUERY, fallback: null}),
+    cmsFetch<SiteSettings | null>({query: SITE_SETTINGS_QUERY, fallback: null}),
   ]);
   const featured: CmsEvent | undefined = onView[0] ?? upcoming[0];
 
@@ -54,21 +55,24 @@ export async function Hero() {
 
   const href = featured?.slug?.current ? `/whats-on/${featured.slug.current}` : '/whats-on';
 
+  const height=settings?.heroHeight==='compact'?'h-[min(65vh,580px)]':settings?.heroHeight==='tall'?'h-[min(95vh,900px)]':'h-[min(86vh,760px)]';
+  const position=settings?.heroCardPosition==='right'?'right-5 sm:right-10':'left-5 sm:left-10';
+  const fit=settings?.heroImageFit==='contain'?'object-contain':'object-cover';
   return (
-    <section className="relative h-[min(86vh,760px)] overflow-hidden bg-ink">
+    <section className={"relative "+height+" overflow-hidden bg-ink"}>
       {/* Exterior of the house: the stone façade, shuttered arched windows and
           the café terrace. Cropped from a portrait original (the only finished
           exterior in the team's photo folder), so it is 1200px wide — soft on
           very large displays. Worth replacing with a true wide elevation shot
           when one is taken. */}
-      <img
+      {(settings?.homepageHero?.url||!settings?.contentInitialized)&&<img
         alt={settings?.homepageHero?.alt ?? ""}
-        className="absolute inset-0 h-full w-full object-cover"
+        className={"absolute inset-0 h-full w-full "+fit}
         src={settings?.homepageHero?.asset ? urlForImage(settings.homepageHero).width(1600).url() : "/images/hero-exterior.jpg"}
         fetchPriority="high"
         decoding="async"
-      />
-      <div className="absolute bottom-5 left-5 max-w-[440px] bg-paper p-8 pb-7 sm:bottom-12 sm:left-10">
+      />}
+      <div className={"absolute bottom-5 "+position+" max-w-[440px] bg-paper p-8 pb-7 sm:bottom-12"}>
         <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-maroon">
           <span className="mr-2 inline-block h-[7px] w-[7px] rounded-full bg-gold align-middle" />
           {featured && space ? `${t('featured.onView')} · ${space}` : t('featured.onView')}

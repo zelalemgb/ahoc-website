@@ -2,7 +2,8 @@
   "meta": {
     "siteName": "Addis House of Culture",
     "tagline": "Centre for Art & Ideas",
-    "description": "Addis House of Culture is a centre for art, research and public programs in Addis Ababa. Exhibitions, screenings and performances, with a library, gift shop and café."
+    "description": "Addis House of Culture is a centre for art, research and public programs in Addis Ababa. Exhibitions, screenings and performances, with a library, gift shop and café.",
+    "wordmark": "Addis House of Culture"
   },
   "nav": {
     "whatsOn": "What's On",
@@ -140,6 +141,31 @@
     "newsletter": "Newsletter",
     "address": "Grand Palace, Zewditu Court · Addis Ababa, Ethiopia",
     "rights": "All rights reserved.",
-    "webmail": "Staff webmail"
+    "webmail": "Staff webmail",
+    "brandLine1": "Addis House",
+    "brandLine2": "of Culture",
+    "brandAm": "አዲስ የባህል ቤት",
+    "instagram": "Instagram",
+    "facebook": "Facebook",
+    "youtube": "YouTube"
+  },
+  "common": {
+    "comingSoon": "This section is coming soon.",
+    "offView": "This page is off view",
+    "notFound": "The page you’re looking for isn’t here. Step back through the arch.",
+    "returnHome": "Return home"
+  },
+  "calendar": {
+    "eyebrow": "Calendar",
+    "onView": "On view",
+    "upcoming": "Upcoming",
+    "past": "Past events",
+    "empty": "No published events.",
+    "ticketsUnavailable": "Tickets for this event aren’t available yet."
+  },
+  "stories": {
+    "eyebrow": "From the team",
+    "empty": "No stories published yet.",
+    "detailEyebrow": "Stories"
   }
 }

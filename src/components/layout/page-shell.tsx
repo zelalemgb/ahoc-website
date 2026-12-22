@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import {useTranslations} from 'next-intl';
 
 /**
  * Standard editorial page shell for inner routes — a titled header band + a
@@ -16,6 +17,7 @@ export function PageShell({
   wide?: boolean;
   children?: ReactNode;
 }) {
+  const t=useTranslations('common');
   return (
     <div className="mx-auto max-w-shell px-5 py-[clamp(48px,7vw,96px)] sm:px-10">
       <header className="border-b border-line pb-8">
@@ -27,7 +29,7 @@ export function PageShell({
         </h1>
       </header>
       <div className={`mt-10 text-ink/70${wide ? '' : ' max-w-prose'}`}>
-        {children ?? <p>This section is coming soon.</p>}
+        {children ?? <p>{t('comingSoon')}</p>}
       </div>
     </div>
   );

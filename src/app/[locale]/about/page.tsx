@@ -1,12 +1,7 @@
-import { setRequestLocale } from 'next-intl/server';
-import { PageShell } from '@/components/layout/page-shell';
+import {setRequestLocale} from 'next-intl/server';
+import {CmsPage} from '@/cms/page-view';
+export default async function Page({params}:{params:Promise<{locale:string}>}){
+ const {locale}=await params;setRequestLocale(locale);
 
-export default async function AboutPage({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
-}) {
-  const { locale } = await params;
-  setRequestLocale(locale);
-  return <PageShell eyebrow="About" title="Addis House of Culture" />;
+ return <CmsPage slug="about" locale={locale} fallback={{title:'Addis House of Culture',eyebrow:'About'}}/>;
 }

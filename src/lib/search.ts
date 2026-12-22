@@ -2,6 +2,8 @@ import { getTranslations } from 'next-intl/server';
 import { cmsFetch } from '@/cms/content';
 import { SEARCH_QUERY } from '@/cms/queries';
 import { ARTISTS } from './artists';
+import {SITE_SETTINGS_QUERY} from '@/cms/queries';
+import type {SiteSettings} from '@/cms/editorial-types';
 import type { Locale } from '@/i18n/routing';
 
 export type SearchKind = 'page' | 'event' | 'space' | 'news' | 'artist';
@@ -36,7 +38,7 @@ type LocaleString = { en?: string; am?: string } | undefined;
 
 type CmsHit = {
   _id: string;
-  _type: 'event' | 'space' | 'newsPost';
+  _type: 'event' | 'space' | 'newsPost' | 'artist';
   title?: LocaleString;
   slug?: { current?: string };
   summary?: LocaleString;
@@ -89,6 +91,7 @@ function hrefFor(hit: CmsHit): string | null {
   switch (hit._type) {
     case 'event':
       return slug ? `/whats-on/${slug}` : '/whats-on';
+    case 'artist': return '/artists';
     case 'space':
       return '/spaces';
     case 'newsPost':
@@ -100,6 +103,7 @@ function hrefFor(hit: CmsHit): string | null {
 
 const KIND_FOR: Record<CmsHit['_type'], SearchKind> = {
   event: 'event',
+  artist:'artist',
   space: 'space',
   newsPost: 'news',
 };
@@ -123,7 +127,8 @@ export async function search(query: string, locale: Locale): Promise<SearchResul
     }
   }
 
-  for (const name of ARTISTS) {
+  const settings=await cmsFetch<SiteSettings|null>({query:SITE_SETTINGS_QUERY,fallback:null});
+  for (const name of settings?.contentInitialized?[]:ARTISTS) {
     const value = score(name, name, tokens);
     if (value > 0) {
       scored.push({

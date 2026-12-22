@@ -1,12 +1,15 @@
 /* eslint-disable @next/next/no-img-element */
-import { useTranslations } from 'next-intl';
+import { getTranslations } from 'next-intl/server';
+import {cmsFetch} from '@/cms/content';
+import {SITE_SETTINGS_QUERY} from '@/cms/queries';
+import type {SiteSettings} from '@/cms/editorial-types';
 
 /**
  * The single brand-heavy moment: a full-width maroon block with a big
  * statement (V&A-style energy), one gold-highlighted word, and an image.
  */
-export function Statement() {
-  const t = useTranslations('home.statement');
+export async function Statement() {
+  const [t,settings]=await Promise.all([getTranslations('home.statement'),cmsFetch<SiteSettings|null>({query:SITE_SETTINGS_QUERY,fallback:null})]);
 
   return (
     <section className="bg-maroon text-paper">
@@ -25,13 +28,13 @@ export function Statement() {
           </div>
         </div>
         <div className="hidden aspect-[4/5] overflow-hidden lg:block">
-          <img
-            alt=""
+          {(settings?.statementImage?.url||!settings?.contentInitialized)&&<img
+            alt={settings?.statementImage?.alt??""}
             className="h-full w-full object-cover"
-            src="/images/statement.jpg"
+            src={settings?.statementImage?.url??"/images/statement.jpg"}
             loading="lazy"
             decoding="async"
-          />
+          />}
         </div>
       </div>
     </section>

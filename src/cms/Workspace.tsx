@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 
 type Draft={collection:'events'|'stories';title:string;slug:string;category:string|null;startDate:string|null;endDate:string|null;publishedAt:string|null;venue:string|null;summary:string|null;body:string|null;locale:string};
-type Result={reply?:string;draft?:Draft|null;patch?:string|null;draftUrl?:string;chargeNote?:string};
+type Result={reply?:string;draft?:Draft|null;settings?:Record<string,unknown>|null;textEdit?:{key:string;locale:string;value:string}|null;patch?:string|null;draftUrl?:string;chargeNote?:string};
 type Job={id:string;state:string;result?:Result;error?:string;chargedCents?:number};
 const api='/api/cms/agent';
 async function call(payload:Record<string,unknown>) {
@@ -15,6 +15,7 @@ export function Workspace() {
  const [mode,setMode]=useState<'content'|'code'>('content'),[request,setRequest]=useState('');
  const [wallet,setWallet]=useState<{enabled:boolean;balanceCents:number;contentReserve:number;codeReserve:number}|null>(null);
  const [current,setCurrent]=useState<Job|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [previewActive,setPreviewActive]=useState(false);
  const [history,setHistory]=useState<{prompt:string;reply:string}[]>([]);
  useEffect(()=>{
    let active=true;
@@ -50,7 +51,7 @@ export function Workspace() {
      if(typeof d.balanceCents==='number')setWallet(w=>w?{...w,balanceCents:d.balanceCents}:w);
      if(d.id)setCurrent(d);
      if(d.error)setError(d.error);
-     else{setRequest('');if(d.result?.reply)setHistory(h=>[...h,{prompt:p,reply:d.result.reply}]);}
+     else{setRequest('');setPreviewActive(false);if(d.result?.reply)setHistory(h=>[...h,{prompt:p,reply:d.result.reply}]);}
    }catch{setError('The request could not be confirmed. Refresh before trying again.');}
    finally{setBusy(false);}
  }
@@ -61,23 +62,42 @@ export function Workspace() {
    catch{setError('The draft save could not be verified. Check the CMS before retrying.');}
    finally{setBusy(false);}
  }
+ async function showPreview(){
+   if(!current||busy)return;
+   setBusy(true);setError('');
+   try{const d=await call({action:'preview',id:current.id});if(d.error)setError(d.error);else{setPreviewActive(true);setPage(d.previewPage);setRev(r=>r+1);}}
+   catch{setError('Preview could not be opened.');}finally{setBusy(false);}
+ }
+ async function clearPreview(){
+    await call({action:'clearPreview'});setPreviewActive(false);setRev(r=>r+1);
+ }
+ async function publish(){
+   if(!current||busy||!previewActive)return;
+   if(!window.confirm('Publish the reviewed change to the AHOC staging website? This does not change the public domain.'))return;
+   setBusy(true);setError('');
+   try{const d=await call({action:'publish',id:current.id});if(d.error)setError(d.error);else{setCurrent(c=>c?{...c,state:'published'}:c);setPreviewActive(false);setRev(r=>r+1);}}
+   catch{setError('Publication could not be verified. Check the CMS before trying again.');}
+   finally{setBusy(false);}
+ }
  function downloadPatch(){
    if(!current?.result?.patch)return;
    const url=URL.createObjectURL(new Blob([current.result.patch],{type:'text/plain'}));
    const a=document.createElement('a');a.href=url;a.download='ahoc-proposed.patch';a.click();URL.revokeObjectURL(url);
  }
  const draft=current?.result?.draft;
+ const settings=current?.result?.settings;const textEdit=current?.result?.textEdit;
+ const hasProposal=Boolean(draft||settings||textEdit);
  return <section style={{marginBottom:'24px',display:'grid',gap:'16px'}}>
   <div><h2>AHOC website workspace</h2><p>Manage events, stories, artists, images and homepage features with the CMS navigation. Published staging updates appear automatically in the website preview.</p></div>
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:'16px'}}>
-   <div style={{border:'1px solid var(--theme-elevation-150)',borderRadius:'8px',overflow:'hidden'}}><div style={{padding:'12px',display:'flex',gap:'8px',alignItems:'center'}}><strong>Website preview</strong>
-    <select value={page} onChange={e=>{setPage(e.target.value);setRev(r=>r+1)}}><option value="/en">Home</option><option value="/en/whats-on">Events</option><option value="/en/news">Stories</option><option value="/en/artists">Artists</option><option value="/am">Amharic</option></select><button onClick={()=>setRev(r=>r+1)}>Refresh</button></div>
+   <div style={{border:'1px solid var(--theme-elevation-150)',borderRadius:'8px',overflow:'hidden'}}><div style={{padding:'12px',display:'flex',gap:'8px',alignItems:'center'}}><strong>{previewActive?'Draft preview · not published':'Website preview'}</strong>
+    <select value={page} onChange={e=>{setPage(e.target.value);setRev(r=>r+1)}}><option value="/en">Home</option><option value="/en/whats-on">Events</option><option value="/en/news">Stories</option><option value="/en/artists">Artists</option><option value="/am">Amharic</option></select><button onClick={()=>setRev(r=>r+1)}>Refresh</button>{previewActive&&<button onClick={clearPreview}>Exit draft preview</button>}</div>
     <iframe src={page} key={rev} title="AHOC website preview" style={{border:0,width:'100%',height:'650px',background:'#f6f1e7'}}/>
    </div>
    <div style={{border:'1px solid var(--theme-elevation-150)',padding:'20px',borderRadius:'8px',display:'flex',flexDirection:'column',gap:'15px'}}>
     <h3>Website agent</h3>
     <label>Mode <select value={mode} onChange={e=>setMode(e.target.value as 'content'|'code')} disabled={running||busy}>
-      <option value="content">Editorial assistant · OpenAI Luna</option>
+      <option value="content">Content & design assistant · OpenAI Luna</option>
       <option value="code">Coding proposals · Managed Codex</option>
     </select></label>
     <div style={{border:'1px solid var(--theme-elevation-150)',padding:'10px'}}>
@@ -85,7 +105,7 @@ export function Workspace() {
       <p>{wallet?.enabled?'Paid requests are available within your allowance.':'Agent requests paused. Regular content editing is available.'}</p>
       {wallet?.enabled&&<p>Editorial request reserves up to {(wallet.contentReserve/100).toFixed(2)} USD. Coding proposals hold {(wallet.codeReserve/100).toFixed(2)} USD; the first coding session has a conservative provider budget.</p>}
     </div>
-    <p>{mode==='content'?'Ask for a story or event draft. The agent proposes content; you review and save it as a draft. Publishing is separate.':'Ask for a website layout or feature change. Codex edits an isolated frontend snapshot and returns a proposed patch. It cannot access production, deploy, or modify payment or account systems.'}</p>
+    <p>{mode==='content'?'Ask for an event or story, change a text, choose an uploaded image, turn on a feature, or adjust the existing design. Review the proposal and rendered preview, then approve publication.':'Ask for a website layout or feature change. Codex edits an isolated frontend snapshot and returns a proposed patch. It cannot access production, deploy, or modify payment or account systems.'}</p>
     <textarea rows={5} maxLength={4000} value={request} onChange={e=>setRequest(e.target.value)} placeholder={mode==='content'?'Draft an event for our film screening…':'Adjust the homepage hero layout…'} />
     <button disabled={!wallet?.enabled||busy||running||blocked||!request.trim()} onClick={send}>{busy?'Sending…':running?'Agent working…':'Send request'}</button>
     {error&&<p role="alert">{error}</p>}
@@ -97,9 +117,13 @@ export function Workspace() {
         <strong>{draft.title}</strong><p>{draft.collection} · {draft.locale}</p>
         {draft.startDate&&<p>{draft.startDate} to {draft.endDate}</p>}
         {draft.venue&&<p>{draft.venue}</p>}<p>{draft.summary}</p><p style={{whiteSpace:'pre-wrap'}}>{draft.body}</p>
-        {current.state==='complete'&&<button disabled={busy} onClick={apply}>Save as CMS draft (not published)</button>}
-        {current.result.draftUrl&&<a href={current.result.draftUrl}>Open saved CMS draft for review</a>}
+
       </div>}
+      {settings&&<div style={{border:'1px solid var(--theme-elevation-150)',padding:'10px'}}><strong>Proposed homepage / design changes</strong><ul>{Object.entries(settings).filter(([,v])=>v!==null).map(([k,v])=><li key={k}>{k}: {String(v)}</li>)}</ul></div>}
+      {textEdit&&<div style={{border:'1px solid var(--theme-elevation-150)',padding:'10px'}}><strong>Proposed text edit: {textEdit.key} ({textEdit.locale})</strong><p style={{whiteSpace:'pre-wrap'}}>{textEdit.value}</p></div>}
+      {hasProposal&&current.state==='complete'&&<button disabled={busy} onClick={apply}>Save as CMS draft (not published)</button>}
+      {current.state==='applied'&&<><button disabled={busy} onClick={showPreview}>Preview saved draft on website</button><button disabled={busy||!previewActive} onClick={publish}>Approve and publish reviewed change</button>{current.result.draftUrl&&<a href={current.result.draftUrl}>Open saved draft in CMS</a>}</>}
+      {current.state==='published'&&<p role="status">Approved change published to staging. The website preview has refreshed.</p>}
       {current.result.patch&&<><p>The code patch is a proposal. It has not been applied or deployed.</p><button onClick={downloadPatch}>Download proposed patch</button><details><summary>Inspect patch</summary><pre style={{maxHeight:'240px',overflow:'auto',whiteSpace:'pre-wrap'}}>{current.result.patch}</pre></details></>}
       {typeof current.chargedCents==='number'&&<p>Allowance charged: ${(current.chargedCents/100).toFixed(2)}. {current.result.chargeNote}</p>}
     </section>}

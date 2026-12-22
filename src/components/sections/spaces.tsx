@@ -1,53 +1,27 @@
 /* eslint-disable @next/next/no-img-element */
-import { useTranslations } from 'next-intl';
+import { getLocale,getTranslations } from 'next-intl/server';
 import { Link } from '@/i18n/navigation';
 import { SectionHead } from './section-head';
+import { cmsFetch } from '@/cms/content';
+import { SITE_SETTINGS_QUERY,SPACES_QUERY } from '@/cms/queries';
+import { localText,type SiteSettings,type SpaceEntry } from '@/cms/editorial-types';
 
-// Demo data — replaced by the `space` Sanity query once the CMS is connected.
-// `caption` names the partner operating a space, where there is one.
-const SPACES = [
-  { key: 'gallery', am: 'ጋለሪ', img: '/images/space-gallery.jpg' },
-  { key: 'auditorium', am: 'አዳራሽ', img: '/images/space-audiovisual.jpg' },
-  { key: 'library', am: 'ቤተ-መጻሕፍትና የስጦታ ሱቅ', img: '/images/space-library.jpg' },
-  { key: 'cafe', am: 'ካፌና ባር', img: '/images/space-cafe.jpg', caption: true },
+const ORIGINAL=[
+ {key:'gallery',am:'ጋለሪ',img:'/images/space-gallery.jpg'},
+ {key:'auditorium',am:'አዳራሽ',img:'/images/space-audiovisual.jpg'},
+ {key:'library',am:'ቤተ-መጻሕፍትና የስጦታ ሱቅ',img:'/images/space-library.jpg'},
+ {key:'cafe',am:'ካፌና ባር',img:'/images/space-cafe.jpg'}
 ] as const;
-
-export function Spaces() {
-  const t = useTranslations('home.spaces');
-
-  return (
-    <section className="px-5 py-[clamp(56px,8vw,110px)] sm:px-10">
-      <div className="mx-auto max-w-shell">
-        <SectionHead
-          kicker={t('kicker')}
-          title={t('title')}
-          link={{ href: '/spaces', label: t('viewAll') }}
-        />
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {SPACES.map((s) => (
-            <Link key={s.key} href="/spaces" className="group block">
-              <div className="mb-3.5 aspect-[3/4] overflow-hidden bg-paper-2">
-                <img
-                  alt=""
-                  src={s.img}
-                  loading="lazy"
-                  decoding="async"
-                  className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-                />
-              </div>
-              <h3 className="text-base font-extrabold tracking-[0.01em]">{t(`items.${s.key}`)}</h3>
-              <small lang="am" className="mt-0.5 block font-ethiopic text-[13px] text-ink/50">
-                {s.am}
-              </small>
-              {'caption' in s ? (
-                <small className="mt-0.5 block text-[13px] text-maroon">
-                  {t(`caption.${s.key}`)}
-                </small>
-              ) : null}
-            </Link>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
+export async function Spaces(){
+ const [locale,t,settings,records]=await Promise.all([getLocale(),getTranslations('home.spaces'),cmsFetch<SiteSettings|null>({query:SITE_SETTINGS_QUERY,fallback:null}),cmsFetch<SpaceEntry[]>({query:SPACES_QUERY,fallback:[]})]);
+ const cards=settings?.contentInitialized||records.length?records.filter(r=>r.showOnHome!==false).map(r=>({id:r._id,title:localText(r.title,locale),am:r.amharicLabel,caption:localText(r.caption,locale),img:r.image?.url,alt:r.image?.alt})):
+ ORIGINAL.map(r=>({id:r.key,title:t(`items.${r.key}`),am:r.am,caption:r.key==='cafe'?t('caption.cafe'):'',img:r.img,alt:''}));
+ return <section className="px-5 py-[clamp(56px,8vw,110px)] sm:px-10"><div className="mx-auto max-w-shell">
+   <SectionHead kicker={t('kicker')} title={t('title')} link={{href:'/spaces',label:t('viewAll')}}/>
+   <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">{cards.map(c=><Link key={c.id} href="/spaces" className="group block">
+     <div className="mb-3.5 aspect-[3/4] overflow-hidden bg-paper-2">{c.img&&<img alt={c.alt??''} src={c.img} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"/>}</div>
+     <h3 className="text-base font-extrabold tracking-[0.01em]">{c.title}</h3>
+     {c.am&&<small lang="am" className="mt-0.5 block font-ethiopic text-[13px] text-ink/50">{c.am}</small>}
+     {c.caption&&<small className="mt-0.5 block text-[13px] text-maroon">{c.caption}</small>}
+   </Link>)}</div></div></section>;
 }

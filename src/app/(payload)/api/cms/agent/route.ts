@@ -4,7 +4,9 @@ import config from '@payload-config';
 import { cmsUser } from '@/cms/content';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { balance, reserve, attachSession, job, settle, markUncertain, claimDraft, finishDraft, recentJob, CONTENT_RESERVE, CODE_RESERVE } from '@/agent/ledger';
+import { balance, reserve, attachSession, job, settle, markUncertain, claimDraft, finishDraft, claimPublish,finishPublish,recentJob, CONTENT_RESERVE, CODE_RESERVE } from '@/agent/ledger';
+import {editorialContext} from '@/agent/context';
+import {PREVIEW_COOKIE,type DraftTarget} from '@/agent/preview';
 import { enabled, editorial, prepareCodeFiles, startCode, inspectCode, cleanupCode, contentShape, ProviderError } from '@/agent/provider';
 export const dynamic='force-dynamic';
 export const runtime='nodejs';
@@ -16,6 +18,9 @@ const inputSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('chat'),mode:z.enum(['content','code']),prompt:z.string().trim().min(1).max(4000),history:z.string().max(6000).optional()}),
  z.object({action:z.literal('poll'),id:idSchema}),
  z.object({action:z.literal('apply'),id:idSchema}),
+ z.object({action:z.literal('preview'),id:idSchema}),
+ z.object({action:z.literal('clearPreview')}),
+ z.object({action:z.literal('publish'),id:idSchema}),
 ]);
 async function auth(){const u=await cmsUser();return u&&['owner','publisher','editor'].includes(u.role)?u:null;}
 function sameOrigin(req:NextRequest){
@@ -44,15 +49,80 @@ export async function POST(req:NextRequest){
  let data;
  try{const raw=await req.text();if(raw.length>25000)return json({error:'Request is too large.'},413);data=inputSchema.parse(JSON.parse(raw));}catch{return json({error:'Invalid request.'},400);}
  try{
+   if(data.action==='clearPreview'){const response=json({ok:true});response.cookies.delete(PREVIEW_COOKIE);return response;}
+   if(data.action==='preview'){
+     const old=await job(user,data.id);if(!old||old.state!=='applied'||!old.result?.draftTarget)return json({error:'Save a draft before previewing.'},409);
+     const target=old.result.draftTarget as DraftTarget;
+     const root=target.locale==='am'?'/am':'/en';
+     const page=target.collection==='events'?root+'/whats-on':target.collection==='stories'?root+'/news':root;
+     const response=json({previewPage:page});response.cookies.set(PREVIEW_COOKIE,data.id,{httpOnly:true,sameSite:'strict',secure:!req.nextUrl.hostname.startsWith('127.0.0.1')&&req.nextUrl.hostname!=='localhost',path:'/',maxAge:900});return response;
+   }
+   if(data.action==='publish'){
+     if(!['publisher','owner'].includes(u.role))return json({error:'A staff publisher must approve this change.'},403);
+     const previous=await job(user,data.id);
+     if(previous?.state==='published')return json({published:true,balanceCents:await balance(user)});
+     if(req.cookies.get(PREVIEW_COOKIE)?.value!==data.id)return json({error:'Open and review the rendered draft preview before approving publication.'},409);
+     const draft=await claimPublish(user,data.id);if(!draft?.draftTarget)return json({error:'Save and review a draft before publishing.'},409);
+     const target=draft.draftTarget as DraftTarget;
+     const p=await getPayload({config});
+     try{
+       if(target.collection==='website-settings'){
+         const g=await p.findGlobal({slug:'website-settings',draft:true,overrideAccess:false,user:u,depth:0});
+         if(g.updatedAt!==target.updatedAt)throw new Error('Draft changed since review');
+         const {id:_id,createdAt:_created,updatedAt:_updated,...fields}=g;
+         await p.updateGlobal({slug:'website-settings',user:u,overrideAccess:false,draft:false,data:{...fields,_status:'published'}});
+       }else if(target.id&&target.collection==='events'){
+         const d=await p.findByID({collection:'events',id:target.id,draft:true,user:u,overrideAccess:false,locale:target.locale??'en',depth:0});
+         if(d.updatedAt!==target.updatedAt)throw new Error('Draft changed since review');
+         await p.update({collection:'events',id:d.id,user:u,overrideAccess:false,draft:false,locale:target.locale??'en',data:{title:d.title,slug:d.slug,category:d.category,startDate:d.startDate,endDate:d.endDate,venue:d.venue,summary:d.summary,body:d.body,heroImage:d.heroImage,_status:'published'}});
+       }else if(target.id&&target.collection==='stories'){
+         const d=await p.findByID({collection:'stories',id:target.id,draft:true,user:u,overrideAccess:false,locale:target.locale??'en',depth:0});
+         if(d.updatedAt!==target.updatedAt)throw new Error('Draft changed since review');
+         await p.update({collection:'stories',id:d.id,user:u,overrideAccess:false,draft:false,locale:target.locale??'en',data:{title:d.title,slug:d.slug,publishedAt:d.publishedAt,excerpt:d.excerpt,body:d.body,coverImage:d.coverImage,_status:'published'}});
+       }else if(target.id&&target.collection==='site-copy'){
+         const d=await p.findByID({collection:'site-copy',id:target.id,draft:true,user:u,overrideAccess:false,locale:target.locale??'en',depth:0});
+         if(d.updatedAt!==target.updatedAt)throw new Error('Draft changed since review');
+         await p.update({collection:'site-copy',id:d.id,user:u,overrideAccess:false,draft:false,locale:target.locale??'en',data:{value:d.value,_status:'published'}});
+       }else throw new Error('Invalid draft target');
+       await finishPublish(user,data.id,true);
+       const response=json({published:true,balanceCents:await balance(user)});
+       response.cookies.delete(PREVIEW_COOKIE);return response;
+     }catch{await finishPublish(user,data.id,false);return json({error:'The reviewed revision could not be published, or was edited after review. Recheck it in the CMS before confirming again.'},409);}
+   }
    if(data.action==='apply'){
      const old=await job(user,data.id);if(!old||old.mode!=='content')return json({error:'Draft proposal not found.'},404);
-     if(old.state==='applied')return json({draftUrl:old.result?.draftUrl,balanceCents:await balance(user)});
+     if(old.state==='applied'||old.state==='published')return json({draftUrl:old.result?.draftUrl,balanceCents:await balance(user)});
      const proposal=await claimDraft(user,data.id);
      if(!proposal)return json({error:'This proposal cannot be applied again.'},409);
      try {
-       const d=contentShape.parse(proposal).draft;
-       if(!d)throw new Error('No proposal');
+       const parsed=contentShape.parse(proposal);
+       const d=parsed.draft;
        const p=await getPayload({config});
+       if(parsed.settings){
+         if(!['publisher','owner'].includes(u.role))throw new Error('Publisher required');
+         const {homepageHeroId,statementImageId,removeHomepageHero,removeStatementImage,...rest}=parsed.settings;
+         const fields=Object.fromEntries(Object.entries(rest).filter(([,v])=>v!==null));
+         for(const id of [homepageHeroId,statementImageId])if(id)await p.findByID({collection:'media',id,trash:false,user:u,overrideAccess:false,depth:0});
+         const current=await p.findGlobal({slug:'website-settings',draft:false,user:u,overrideAccess:false,depth:0});
+         const latest=await p.findGlobal({slug:'website-settings',draft:true,user:u,overrideAccess:false,depth:0});
+         if(latest.updatedAt!==current.updatedAt)throw new Error('An existing settings draft needs review first');
+         const {id:_id,createdAt:_created,updatedAt:_updated,...base}=current;
+         const updated=await p.updateGlobal({slug:'website-settings',draft:true,user:u,overrideAccess:false,data:{...base,...fields,
+           ...(removeHomepageHero?{homepageHero:null}:homepageHeroId?{homepageHero:homepageHeroId}:{}),
+           ...(removeStatementImage?{statementImage:null}:statementImageId?{statementImage:statementImageId}:{}),_status:'draft'}});
+         const url='/cms/globals/website-settings';
+         await finishDraft(user,data.id,url,{collection:'website-settings',updatedAt:updated.updatedAt??undefined});
+         return json({draftUrl:url,balanceCents:await balance(user)});
+       }
+       if(parsed.textEdit){
+         const e=parsed.textEdit;const hits=await p.find({collection:'site-copy',where:{key:{equals:e.key}},limit:1,user:u,overrideAccess:false,depth:0});
+         if(!hits.docs[0])throw new Error('Text key does not exist');
+         const updated=await p.update({collection:'site-copy',id:hits.docs[0].id,locale:e.locale,draft:true,user:u,overrideAccess:false,data:{value:e.value,_status:'draft'}});
+         const url='/cms/collections/site-copy/'+updated.id;
+         await finishDraft(user,data.id,url,{collection:'site-copy',id:updated.id,updatedAt:updated.updatedAt,locale:e.locale});
+         return json({draftUrl:url,balanceCents:await balance(user)});
+       }
+       if(!d)throw new Error('No proposal');
        let doc;
        if(d.collection==='events'){
          if(!d.category||!d.startDate||!d.endDate||Date.parse(d.endDate)<=Date.parse(d.startDate))throw new Error('Event dates or category missing.');
@@ -62,7 +132,7 @@ export async function POST(req:NextRequest){
          doc=await p.create({collection:'stories',user:u,overrideAccess:false,draft:true,locale:d.locale,data:{title:d.title,slug:d.slug,publishedAt:d.publishedAt,excerpt:d.summary??undefined,body:lexical(d.body),_status:'draft'}});
        }
        const url='/cms/collections/'+d.collection+'/'+doc.id;
-       await finishDraft(user,data.id,url);
+       await finishDraft(user,data.id,url,{collection:d.collection,id:doc.id,updatedAt:doc.updatedAt,locale:d.locale});
        return json({draftUrl:url,balanceCents:await balance(user)});
      }catch{await finishDraft(user,data.id,null);return json({error:'Draft could not be saved. Check required fields or use the CMS directly.'},422);}
    }
@@ -70,7 +140,7 @@ export async function POST(req:NextRequest){
    if(data.action==='poll'){
      const record=await job(user,data.id);
      if(!record)return json({error:'Agent task not found.'},404);
-     if(['complete','failed','applied'].includes(record.state))return json({id:data.id,state:record.state,result:record.result,balanceCents:await balance(user),chargedCents:record.charged_cents});
+     if(['complete','failed','applied','published'].includes(record.state))return json({id:data.id,state:record.state,result:record.result,balanceCents:await balance(user),chargedCents:record.charged_cents});
      if(record.state==='uncertain')return json({id:data.id,state:'uncertain',error:'The provider result is uncertain. The credit hold must be reconciled before sending another request.',balanceCents:await balance(user)});
      if(record.state!=='running'||!record.provider_session)return json({id:data.id,state:record.state,balanceCents:await balance(user)});
      const out=await inspectCode(String(record.provider_session));
@@ -86,11 +156,12 @@ export async function POST(req:NextRequest){
    const id=randomUUID();
    // Check selected source files before taking a paid reservation.
    const files=data.mode==='code'?await prepareCodeFiles():null;
+   const context=data.mode==='content'?await editorialContext(data.prompt):'';
    const hold=data.mode==='content'?CONTENT_RESERVE:CODE_RESERVE;
    if(!await reserve(user,id,data.mode,hold))return json({error:'Not enough agent credit. Ask an owner to assign additional allowance.',balanceCents:await balance(user)},402);
    try{
      if(data.mode==='content'){
-       const r=await editorial(data.prompt,data.history??'');
+       const r=await editorial(data.prompt,data.history??'',context);
        const result={...r.result,usage:r.usage};
        await settle(user,id,'complete',r.charge,result);
        return json({id,state:'complete',result,balanceCents:await balance(user),chargedCents:r.charge??hold});

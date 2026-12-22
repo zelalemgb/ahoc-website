@@ -79,17 +79,27 @@ export async function settle(user:string,id:string,state:'complete'|'failed',cha
 export async function claimDraft(user:string,id:string) {
   await ready(); const q=sql();
   const [r]=await q`update ahoc_agent_job set state='applying',updated_at=now()
-      where user_id=${user} and id=${id} and state='complete' and mode='content' and result->'draft' is not null and result->'draft'<>'null'::jsonb
+      where user_id=${user} and id=${id} and state='complete' and mode='content' and (coalesce(result->'draft','null'::jsonb)<>'null'::jsonb or coalesce(result->'settings','null'::jsonb)<>'null'::jsonb or coalesce(result->'textEdit','null'::jsonb)<>'null'::jsonb)
       returning result`;
   return r?.result;
 }
-export async function finishDraft(user:string,id:string,url:string|null) {
+export async function finishDraft(user:string,id:string,url:string|null,target?:{collection:string;id?:number;updatedAt?:string;locale?:string}) {
   await ready(); const q=sql();
-  if(url)await q`update ahoc_agent_job set state='applied',result=result||${q.json({draftUrl:url})},updated_at=now() where user_id=${user} and id=${id} and state='applying'`;
+  if(url)await q`update ahoc_agent_job set state='applied',result=result||${q.json({draftUrl:url,draftTarget:target??null})},updated_at=now() where user_id=${user} and id=${id} and state='applying'`;
   else await q`update ahoc_agent_job set state='complete',updated_at=now() where user_id=${user} and id=${id} and state='applying'`;
 }
 
 export async function recentJob(user:string) {
   await ready(); const [r]=await sql()`select id,mode,state,charged_cents,result from ahoc_agent_job where user_id=${user} order by created_at desc limit 1`;
   return r??null;
+}
+
+export async function claimPublish(user:string,id:string){
+ await ready();const q=sql();
+ const [r]=await q`update ahoc_agent_job set state='publishing',updated_at=now() where user_id=${user} and id=${id} and state='applied' returning result`;
+ return r?.result;
+}
+export async function finishPublish(user:string,id:string,published:boolean){
+ await ready();const q=sql();
+ await q`update ahoc_agent_job set state=${published?'published':'applied'},updated_at=now() where user_id=${user} and id=${id} and state='publishing'`;
 }

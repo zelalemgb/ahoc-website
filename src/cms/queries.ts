@@ -8,3 +8,6 @@ export const SPACES_QUERY='spaces';
 export const SEARCH_QUERY='search';
 export const NEWS_QUERY='stories';
 export const NEWS_BY_SLUG_QUERY='story-by-slug';
+export const ARTISTS_QUERY='artists';
+export const PAGES_QUERY='pages';
+export const PAGE_BY_SLUG_QUERY='page-by-slug';

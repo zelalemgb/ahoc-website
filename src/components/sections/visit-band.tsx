@@ -1,12 +1,15 @@
-import { useTranslations } from 'next-intl';
+import {getTranslations} from 'next-intl/server';
+import {cmsFetch} from '@/cms/content';
+import {SITE_SETTINGS_QUERY} from '@/cms/queries';
+import type {SiteSettings} from '@/cms/editorial-types';
 import { ButtonLink } from '@/components/ui/button';
 
 /** Light "Plan your visit" band with the key logistics + CTAs. */
-export function VisitBand() {
-  const t = useTranslations('home.visit');
+export async function VisitBand() {
+  const [t,settings]=await Promise.all([getTranslations('home.visit'),cmsFetch<SiteSettings|null>({query:SITE_SETTINGS_QUERY,fallback:null})]);
 
   // PLACEHOLDER: the brief cites "[palace museum website]" without a URL.
-  const PALACE_MUSEUM_URL = '#';
+  const PALACE_MUSEUM_URL = settings?.palaceMuseumUrl||'#';
 
   const info = [
     // Weekday and weekend hours differ, so this cell carries two lines.

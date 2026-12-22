@@ -1,6 +1,8 @@
 /* eslint-disable @next/next/no-img-element */
 import { notFound } from 'next/navigation';
-import { setRequestLocale } from 'next-intl/server';
+import {RichText} from '@payloadcms/richtext-lexical/react';
+import type { RichData } from '@/cms/editorial-types';
+import { setRequestLocale,getTranslations } from 'next-intl/server';
 import type { Image } from '@/cms/types';
 import { cmsFetch } from '@/cms/content';
 import { EVENT_TICKETING_QUERY } from '@/cms/queries';
@@ -18,6 +20,7 @@ type EventDoc = {
   title?: LocaleStr;
   startDate?: string;
   summary?: LocaleStr;
+  body?:{en?:RichData;am?:RichData};
   image?: Image;
   ticketTypes?: TT[];
 };
@@ -28,7 +31,7 @@ export default async function EventPage({
   params: Promise<{ locale: string; slug: string }>;
 }) {
   const { locale, slug } = await params;
-  setRequestLocale(locale);
+  setRequestLocale(locale);const c=await getTranslations('calendar');
 
   const event = await cmsFetch<EventDoc | null>({
     query: EVENT_TICKETING_QUERY,
@@ -68,12 +71,13 @@ export default async function EventPage({
               {event.summary[l] ?? event.summary.en}
             </p>
           ) : null}
+          {(event.body?.[l]??event.body?.en)&&<div className="mt-6 space-y-4"><RichText data={(event.body?.[l]??event.body?.en)!}/></div>}
         </div>
         <aside>
           {ticketTypes.length ? (
             <TicketPicker slug={slug} ticketTypes={ticketTypes} />
           ) : (
-            <p className="text-ink/60">Tickets for this event aren’t available yet.</p>
+            <p className="text-ink/60">{c('ticketsUnavailable')}</p>
           )}
         </aside>
       </div>

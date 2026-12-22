@@ -1,13 +1,7 @@
-import { setRequestLocale, getTranslations } from 'next-intl/server';
-import { PageShell } from '@/components/layout/page-shell';
-
-export default async function ProgramsPage({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
-}) {
-  const { locale } = await params;
-  setRequestLocale(locale);
-  const t = await getTranslations('nav');
-  return <PageShell eyebrow="Programming" title={t('programs')} />;
+import {setRequestLocale,getTranslations} from 'next-intl/server';
+import {CmsPage} from '@/cms/page-view';
+export default async function Page({params}:{params:Promise<{locale:string}>}){
+ const {locale}=await params;setRequestLocale(locale);
+ const t=await getTranslations('nav');
+ return <CmsPage slug="programs" locale={locale} fallback={{title:t('programs'),eyebrow:'Programming'}}/>;
 }

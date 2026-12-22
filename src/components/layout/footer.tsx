@@ -1,19 +1,13 @@
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
+import type {SiteSettings} from '@/cms/editorial-types';
 
-// PLACEHOLDER: the brief asked for social links but didn't supply the accounts.
-// Swap each href for the real profile URL — the labels are already correct.
-const SOCIAL = [
-  { label: 'Instagram', href: '#' },
-  { label: 'Facebook', href: '#' },
-  { label: 'YouTube', href: '#' },
-] as const;
-
-export function Footer() {
+export function Footer({settings}:{settings?:SiteSettings|null}) {
   const t = useTranslations('footer');
   const nav = useTranslations('nav');
   const meta = useTranslations('meta');
   const year = new Date().getFullYear();
+  const socials=[{label:t('instagram'),href:settings?.instagramUrl||'#'},{label:t('facebook'),href:settings?.facebookUrl||'#'},{label:t('youtube'),href:settings?.youtubeUrl||'#'}];
 
   return (
     <footer className="bg-ink px-5 pb-10 pt-16 text-paper sm:px-10">
@@ -21,12 +15,12 @@ export function Footer() {
         <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
           <div>
             <p className="font-display text-3xl uppercase leading-[0.95] tracking-tight">
-              Addis House
+              {t('brandLine1')}
               <br />
-              of Culture
+              {t('brandLine2')}
             </p>
             <p className="mt-3.5 text-[13px] text-paper/60">
-              {meta('tagline')} · <span lang="am">አዲስ የባህል ቤት</span>
+              {meta('tagline')} · <span lang="am">{t('brandAm')}</span>
             </p>
           </div>
 
@@ -43,7 +37,7 @@ export function Footer() {
           </FooterCol>
 
           <FooterCol title={t('follow')}>
-            {SOCIAL.map((s) => (
+            {socials.map((s) => (
               <a
                 key={s.label}
                 href={s.href}

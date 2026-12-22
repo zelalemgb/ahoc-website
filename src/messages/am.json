@@ -2,7 +2,8 @@
   "meta": {
     "siteName": "አዲስ የባህል ቤት",
     "tagline": "የጥበብና የሐሳብ ማዕከል",
-    "description": "አዲስ የባህል ቤት በአዲስ አበባ የሚገኝ የጥበብ፣ የምርምርና የሕዝብ ፕሮግራሞች ማዕከል ነው። ኤግዚቢሽኖች፣ ስክሪኒንጎችና ትርኢቶች፣ ከቤተ-መጻሕፍት፣ የስጦታ ሱቅና ካፌ ጋር።"
+    "description": "አዲስ የባህል ቤት በአዲስ አበባ የሚገኝ የጥበብ፣ የምርምርና የሕዝብ ፕሮግራሞች ማዕከል ነው። ኤግዚቢሽኖች፣ ስክሪኒንጎችና ትርኢቶች፣ ከቤተ-መጻሕፍት፣ የስጦታ ሱቅና ካፌ ጋር።",
+    "wordmark": "Addis House of Culture"
   },
   "nav": {
     "whatsOn": "በመካሄድ ላይ",
@@ -140,6 +141,31 @@
     "newsletter": "ደብዳቤ",
     "address": "ግራንድ ፓላስ፣ ዘውዲቱ ግቢ · አዲስ አበባ፣ ኢትዮጵያ",
     "rights": "መብቱ በህግ የተጠበቀ ነው።",
-    "webmail": "የሰራተኞች ኢሜይል"
+    "webmail": "የሰራተኞች ኢሜይል",
+    "brandLine1": "Addis House",
+    "brandLine2": "of Culture",
+    "brandAm": "አዲስ የባህል ቤት",
+    "instagram": "Instagram",
+    "facebook": "Facebook",
+    "youtube": "YouTube"
+  },
+  "common": {
+    "comingSoon": "This section is coming soon.",
+    "offView": "This page is off view",
+    "notFound": "The page you’re looking for isn’t here. Step back through the arch.",
+    "returnHome": "Return home"
+  },
+  "calendar": {
+    "eyebrow": "የዝግጅት መርሐ ግብር",
+    "onView": "አሁን በመካሄድ ላይ",
+    "upcoming": "መጪ ዝግጅቶች",
+    "past": "ያለፉ ዝግጅቶች",
+    "empty": "የታተመ መርሐ ግብር የለም።",
+    "ticketsUnavailable": "Tickets for this event aren’t available yet."
+  },
+  "stories": {
+    "eyebrow": "ከቡድናችን",
+    "empty": "የታተሙ ጽሑፎች የሉም።",
+    "detailEyebrow": "ጽሑፎች"
   }
 }

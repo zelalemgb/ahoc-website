@@ -71,7 +71,10 @@ export interface Config {
     events: Event;
     stories: Story;
     artists: Artist;
+    spaces: Space;
+    pages: Page;
     media: Media;
+    'site-copy': SiteCopy;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -83,7 +86,10 @@ export interface Config {
     events: EventsSelect<false> | EventsSelect<true>;
     stories: StoriesSelect<false> | StoriesSelect<true>;
     artists: ArtistsSelect<false> | ArtistsSelect<true>;
+    spaces: SpacesSelect<false> | SpacesSelect<true>;
+    pages: PagesSelect<false> | PagesSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
+    'site-copy': SiteCopySelect<false> | SiteCopySelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -186,6 +192,7 @@ export interface Event {
   heroImage?: (number | null) | Media;
   updatedAt: string;
   createdAt: string;
+  deletedAt?: string | null;
   _status?: ('draft' | 'published') | null;
 }
 /**
@@ -195,9 +202,11 @@ export interface Event {
 export interface Media {
   id: number;
   alt: string;
+  sourceKey?: string | null;
   _objectKey?: string | null;
   updatedAt: string;
   createdAt: string;
+  deletedAt?: string | null;
   url?: string | null;
   thumbnailURL?: string | null;
   filename?: string | null;
@@ -236,6 +245,7 @@ export interface Story {
   coverImage?: (number | null) | Media;
   updatedAt: string;
   createdAt: string;
+  deletedAt?: string | null;
   _status?: ('draft' | 'published') | null;
 }
 /**
@@ -246,6 +256,7 @@ export interface Artist {
   id: number;
   title: string;
   slug: string;
+  position?: number | null;
   bio?: {
     root: {
       type: string;
@@ -262,6 +273,74 @@ export interface Artist {
     [k: string]: unknown;
   } | null;
   portrait?: (number | null) | Media;
+  updatedAt: string;
+  createdAt: string;
+  deletedAt?: string | null;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "spaces".
+ */
+export interface Space {
+  id: number;
+  title: string;
+  slug: string;
+  position?: number | null;
+  description?: string | null;
+  amharicLabel?: string | null;
+  caption?: string | null;
+  image?: (number | null) | Media;
+  showOnHome?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+  deletedAt?: string | null;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "pages".
+ */
+export interface Page {
+  id: number;
+  title: string;
+  slug: string;
+  eyebrow?: string | null;
+  body?: {
+    root: {
+      type: string;
+      children: {
+        type: any;
+        version: number;
+        [k: string]: unknown;
+      }[];
+      direction: ('ltr' | 'rtl') | null;
+      format: 'left' | 'start' | 'center' | 'right' | 'end' | 'justify' | '';
+      indent: number;
+      version: number;
+    };
+    [k: string]: unknown;
+  } | null;
+  heroImage?: (number | null) | Media;
+  showInNavigation?: boolean | null;
+  navigationLabel?: string | null;
+  updatedAt: string;
+  createdAt: string;
+  deletedAt?: string | null;
+  _status?: ('draft' | 'published') | null;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "site-copy".
+ */
+export interface SiteCopy {
+  id: number;
+  key: string;
+  section?: string | null;
+  /**
+   * Edit English or Amharic. Leave blank to remove the text. For the mission headline, <gold>…</gold> marks the highlighted phrase.
+   */
+  value?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -307,8 +386,20 @@ export interface PayloadLockedDocument {
         value: number | Artist;
       } | null)
     | ({
+        relationTo: 'spaces';
+        value: number | Space;
+      } | null)
+    | ({
+        relationTo: 'pages';
+        value: number | Page;
+      } | null)
+    | ({
         relationTo: 'media';
         value: number | Media;
+      } | null)
+    | ({
+        relationTo: 'site-copy';
+        value: number | SiteCopy;
       } | null);
   globalSlug?: string | null;
   user: {
@@ -393,6 +484,7 @@ export interface EventsSelect<T extends boolean = true> {
   heroImage?: T;
   updatedAt?: T;
   createdAt?: T;
+  deletedAt?: T;
   _status?: T;
 }
 /**
@@ -408,6 +500,7 @@ export interface StoriesSelect<T extends boolean = true> {
   coverImage?: T;
   updatedAt?: T;
   createdAt?: T;
+  deletedAt?: T;
   _status?: T;
 }
 /**
@@ -417,10 +510,47 @@ export interface StoriesSelect<T extends boolean = true> {
 export interface ArtistsSelect<T extends boolean = true> {
   title?: T;
   slug?: T;
+  position?: T;
   bio?: T;
   portrait?: T;
   updatedAt?: T;
   createdAt?: T;
+  deletedAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "spaces_select".
+ */
+export interface SpacesSelect<T extends boolean = true> {
+  title?: T;
+  slug?: T;
+  position?: T;
+  description?: T;
+  amharicLabel?: T;
+  caption?: T;
+  image?: T;
+  showOnHome?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  deletedAt?: T;
+  _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "pages_select".
+ */
+export interface PagesSelect<T extends boolean = true> {
+  title?: T;
+  slug?: T;
+  eyebrow?: T;
+  body?: T;
+  heroImage?: T;
+  showInNavigation?: T;
+  navigationLabel?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  deletedAt?: T;
   _status?: T;
 }
 /**
@@ -429,9 +559,11 @@ export interface ArtistsSelect<T extends boolean = true> {
  */
 export interface MediaSelect<T extends boolean = true> {
   alt?: T;
+  sourceKey?: T;
   _objectKey?: T;
   updatedAt?: T;
   createdAt?: T;
+  deletedAt?: T;
   url?: T;
   thumbnailURL?: T;
   filename?: T;
@@ -441,6 +573,18 @@ export interface MediaSelect<T extends boolean = true> {
   height?: T;
   focalX?: T;
   focalY?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "site-copy_select".
+ */
+export interface SiteCopySelect<T extends boolean = true> {
+  key?: T;
+  section?: T;
+  value?: T;
+  updatedAt?: T;
+  createdAt?: T;
+  _status?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -488,10 +632,28 @@ export interface PayloadMigrationsSelect<T extends boolean = true> {
  */
 export interface WebsiteSetting {
   id: number;
+  contentInitialized?: boolean | null;
   homepageHero?: (number | null) | Media;
+  statementImage?: (number | null) | Media;
+  websiteLogo?: (number | null) | Media;
+  showHero?: boolean | null;
+  heroHeight?: ('compact' | 'standard' | 'tall') | null;
+  heroCardPosition?: ('left' | 'right') | null;
+  heroImageFit?: ('cover' | 'contain') | null;
+  homeSectionOrder?: ('standard' | 'mission-first' | 'spaces-first') | null;
   showHomeEvents?: boolean | null;
+  showStatement?: boolean | null;
   showHomeSpaces?: boolean | null;
+  showVisit?: boolean | null;
+  showEventsNav?: boolean | null;
+  showSpacesNav?: boolean | null;
+  showArtistsNav?: boolean | null;
+  showAboutNav?: boolean | null;
   showStoriesNavigation?: boolean | null;
+  instagramUrl?: string | null;
+  facebookUrl?: string | null;
+  youtubeUrl?: string | null;
+  palaceMuseumUrl?: string | null;
   _status?: ('draft' | 'published') | null;
   updatedAt?: string | null;
   createdAt?: string | null;
@@ -501,10 +663,28 @@ export interface WebsiteSetting {
  * via the `definition` "website-settings_select".
  */
 export interface WebsiteSettingsSelect<T extends boolean = true> {
+  contentInitialized?: T;
   homepageHero?: T;
+  statementImage?: T;
+  websiteLogo?: T;
+  showHero?: T;
+  heroHeight?: T;
+  heroCardPosition?: T;
+  heroImageFit?: T;
+  homeSectionOrder?: T;
   showHomeEvents?: T;
+  showStatement?: T;
   showHomeSpaces?: T;
+  showVisit?: T;
+  showEventsNav?: T;
+  showSpacesNav?: T;
+  showArtistsNav?: T;
+  showAboutNav?: T;
   showStoriesNavigation?: T;
+  instagramUrl?: T;
+  facebookUrl?: T;
+  youtubeUrl?: T;
+  palaceMuseumUrl?: T;
   _status?: T;
   updatedAt?: T;
   createdAt?: T;

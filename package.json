@@ -20,7 +20,7 @@
     "db:studio": "drizzle-kit studio",
     "prepare": "husky || true",
     "payload": "payload",
-    "start:stage": "PAYLOAD_CONFIG_PATH=src/payload.config.ts payload migrate && next start --port 8080 --hostname 0.0.0.0"
+    "start:stage": "PAYLOAD_CONFIG_PATH=src/payload.config.ts payload migrate && PAYLOAD_CONFIG_PATH=src/payload.config.ts payload run src/cms/seed-content.ts && next start --port 8080 --hostname 0.0.0.0"
   },
   "dependencies": {
     "@payloadcms/db-postgres": "3.97.0",
