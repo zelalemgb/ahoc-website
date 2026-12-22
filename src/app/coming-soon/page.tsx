@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 
+export const metadata={robots:{index:false,follow:false}};
 export default function ComingSoonPage() {
   return (
     <main className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-paper px-6 text-center">

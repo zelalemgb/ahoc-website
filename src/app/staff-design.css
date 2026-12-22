@@ -1,0 +1,18 @@
+:root {
+  --ahoc-hero-card-padding-mobile: 32px;
+  --ahoc-hero-card-padding-desktop: 32px;
+  --ahoc-hero-card-width: 440px;
+  --ahoc-hero-title-min: 38px;
+  --ahoc-hero-title-max: 60px;
+  --ahoc-section-space-min: 56px;
+  --ahoc-section-space-max: 110px;
+  --ahoc-section-title-min: 28px;
+  --ahoc-section-title-max: 46px;
+  --ahoc-section-heading-gap: 40px;
+  --ahoc-spaces-grid-gap: 20px;
+  --ahoc-events-grid-gap: 28px;
+  --ahoc-header-padding-y: 16px;
+  --ahoc-navigation-gap: 32px;
+  --ahoc-page-space-min: 48px;
+  --ahoc-page-space-max: 96px;
+}

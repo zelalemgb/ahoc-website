@@ -72,12 +72,12 @@ export async function Hero() {
         fetchPriority="high"
         decoding="async"
       />}
-      <div className={"absolute bottom-5 "+position+" max-w-[440px] bg-paper p-8 pb-7 sm:bottom-12"}>
+      <div data-ahoc-design="hero-card" className={"absolute bottom-5 "+position+" max-w-[440px] bg-paper p-8 pb-7 sm:bottom-12"}>
         <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-maroon">
           <span className="mr-2 inline-block h-[7px] w-[7px] rounded-full bg-gold align-middle" />
           {featured && space ? `${t('featured.onView')} · ${space}` : t('featured.onView')}
         </p>
-        <h1 className="my-3 font-display text-[clamp(38px,5vw,60px)] font-normal leading-[0.94] tracking-tight">
+        <h1 data-ahoc-design="hero-title" className="my-3 font-display text-[clamp(38px,5vw,60px)] font-normal leading-[0.94] tracking-tight">
           {title || t('featured.emptyTitle')}
         </h1>
         <p className="mb-5 text-[15.5px] text-ink/70">{blurb || t('featured.emptyBlurb')}</p>

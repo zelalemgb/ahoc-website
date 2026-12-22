@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { balance, reserve, attachSession, job, settle, markUncertain, claimDraft, finishDraft, claimPublish,finishPublish,recentJob, CONTENT_RESERVE, CODE_RESERVE } from '@/agent/ledger';
 import {editorialContext} from '@/agent/context';
 import {PREVIEW_COOKIE,type DraftTarget} from '@/agent/preview';
+import {activeDesign,recordBaseline,DESIGN_PREVIEW_COOKIE} from '@/agent/design-release';
 import { enabled, editorial, prepareCodeFiles, startCode, inspectCode, cleanupCode, contentShape, ProviderError } from '@/agent/provider';
 export const dynamic='force-dynamic';
 export const runtime='nodejs';
@@ -55,7 +56,7 @@ export async function POST(req:NextRequest){
      const target=old.result.draftTarget as DraftTarget;
      const root=target.locale==='am'?'/am':'/en';
      const page=target.collection==='events'?root+'/whats-on':target.collection==='stories'?root+'/news':root;
-     const response=json({previewPage:page});response.cookies.set(PREVIEW_COOKIE,data.id,{httpOnly:true,sameSite:'strict',secure:!req.nextUrl.hostname.startsWith('127.0.0.1')&&req.nextUrl.hostname!=='localhost',path:'/',maxAge:900});return response;
+     const response=json({previewPage:page});response.cookies.delete(DESIGN_PREVIEW_COOKIE);response.cookies.set(PREVIEW_COOKIE,data.id,{httpOnly:true,sameSite:'strict',secure:!req.nextUrl.hostname.startsWith('127.0.0.1')&&req.nextUrl.hostname!=='localhost',path:'/',maxAge:900});return response;
    }
    if(data.action==='publish'){
      if(!['publisher','owner'].includes(u.role))return json({error:'A staff publisher must approve this change.'},403);
@@ -155,7 +156,8 @@ export async function POST(req:NextRequest){
    }
    const id=randomUUID();
    // Check selected source files before taking a paid reservation.
-   const files=data.mode==='code'?await prepareCodeFiles():null;
+   const baseline=data.mode==='code'?await activeDesign():null;
+   const files=baseline?await prepareCodeFiles(baseline.tokens):null;
    const context=data.mode==='content'?await editorialContext(data.prompt):'';
    const hold=data.mode==='content'?CONTENT_RESERVE:CODE_RESERVE;
    if(!await reserve(user,id,data.mode,hold))return json({error:'Not enough agent credit. Ask an owner to assign additional allowance.',balanceCents:await balance(user)},402);
@@ -165,6 +167,10 @@ export async function POST(req:NextRequest){
        const result={...r.result,usage:r.usage};
        await settle(user,id,'complete',r.charge,result);
        return json({id,state:'complete',result,balanceCents:await balance(user),chargedCents:r.charge??hold});
+     }
+     try{await recordBaseline(user,id,baseline!);}catch{
+       await settle(user,id,'failed',0,{reply:'Could not record the exact coding baseline. No provider request was sent.'});
+       return json({id,state:'failed',error:'Could not record coding baseline. No credit charged.',balanceCents:await balance(user)},503);
      }
      const sid=await startCode(data.prompt,id,files!);
      await attachSession(user,id,sid);

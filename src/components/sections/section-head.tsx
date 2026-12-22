@@ -12,12 +12,12 @@ export function SectionHead({
   link?: { href: string; label: string };
 }) {
   return (
-    <div className="mb-10 flex items-end justify-between gap-6">
+    <div data-ahoc-design="section-heading" className="mb-10 flex items-end justify-between gap-6">
       <div>
         <div className="mb-2.5 text-xs font-extrabold uppercase tracking-[0.2em] text-maroon">
           {kicker}
         </div>
-        <h2 className="font-display text-[clamp(28px,3.6vw,46px)] font-normal leading-[0.98] tracking-tight">
+        <h2 data-ahoc-design="section-title" className="font-display text-[clamp(28px,3.6vw,46px)] font-normal leading-[0.98] tracking-tight">
           {title}
         </h2>
       </div>

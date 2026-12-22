@@ -10,6 +10,9 @@ import { cmsUser, cmsReady, cmsFetch } from '@/cms/content';
 import { SITE_SETTINGS_QUERY,PAGES_QUERY } from '@/cms/queries';
 import type {SiteSettings,PageEntry} from '@/cms/editorial-types';
 import { Footer } from '@/components/layout/footer';
+import {requestSiteKind} from '@/cms/site-host';
+import {publicSiteIsLive} from '@/cms/public-site';
+import { DesignStyle } from '@/components/DesignStyle';
 
 const sans = Archivo({
   subsets: ['latin'],
@@ -70,7 +73,10 @@ export default async function LocaleLayout({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
-  if (process.env.AHOC_STAFF_STAGE_LOCK==='true' && (!cmsReady() || !await cmsUser())) redirect('/cms/login');
+  const kind=await requestSiteKind();
+  if(kind==='unknown')notFound();
+  if(kind==='public' && (!cmsReady()||!await publicSiteIsLive()))redirect('/coming-soon');
+  if(kind==='staff' && (!cmsReady()||!await cmsUser()))redirect('/cms/login');
   if (!isValidLocale(locale)) {
     notFound();
   }
@@ -83,6 +89,7 @@ export default async function LocaleLayout({
       className={`${sans.variable} ${display.variable} ${ethiopic.variable}`}
     >
       <body className="flex min-h-screen flex-col">
+        <DesignStyle locale={locale}/>
         <NextIntlClientProvider>
           <Header settings={settings} pages={pages}/>
           <main className="flex-1">{children}</main>

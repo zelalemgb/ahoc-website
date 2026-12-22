@@ -196,6 +196,8 @@ export interface Event {
   _status?: ('draft' | 'published') | null;
 }
 /**
+ * Replace published images by uploading a new asset and selecting it in the document draft. Existing file bytes are immutable.
+ *
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "media".
  */

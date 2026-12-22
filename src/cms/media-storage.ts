@@ -12,6 +12,13 @@ async function ensureTable() {
   await sql()`create table if not exists ahoc_demo_media_bytes (filename text primary key, mime text not null, data bytea not null)`;
 }
 
+
+export async function storedMedia(filename:string){
+  if(!filename||filename.length>255||/[\\/]/.test(filename))return null;
+  try{const [row]=await sql()`select mime,data from ahoc_demo_media_bytes where filename=${filename}`;
+  return row&&['image/jpeg','image/png','image/webp'].includes(row.mime)?{mime:String(row.mime),data:new Uint8Array(row.data)}:null;}catch{return null;}
+}
+
 export const databaseMediaAdapter: Adapter = () => ({
   name: 'ahoc-staging-postgres-media',
   async handleUpload({file}) {
@@ -21,17 +28,18 @@ export const databaseMediaAdapter: Adapter = () => ({
     const buffer = file.buffer;
     if (!buffer?.length || buffer.length > 3 * 1024 * 1024) throw new Error('Invalid or oversized file');
     await ensureTable();
-    await sql()`insert into ahoc_demo_media_bytes (filename,mime,data) values (${file.filename},${file.mimeType},${buffer}) on conflict (filename) do update set mime=excluded.mime,data=excluded.data`;
+    // A new upload must never mutate bytes used by an already-published document.
+    const inserted=await sql()`insert into ahoc_demo_media_bytes (filename,mime,data) values (${file.filename},${file.mimeType},${buffer}) on conflict (filename) do nothing returning filename`;
+    if(!inserted.length){const [existing]=await sql()`select mime,data from ahoc_demo_media_bytes where filename=${file.filename}`;if(!existing||existing.mime!==file.mimeType||!Buffer.from(existing.data).equals(buffer))throw new Error('Upload as a new filename; existing image bytes are immutable.');}
   },
   async handleDelete() {
-    // Keep referenced bytes for restoration; permanent media deletion is disabled
-    // in the staging CMS. Production media will use versioned object storage.
+    // Keep immutable referenced bytes for restoration. They are included in the
+    // content database backup and must be verified before public release.
   },
   async staticHandler(req, {params}) {
     if (!req.user) return new Response('Unauthorized', {status: 401});
     if (!params.filename || params.filename.length > 255 || /[\\/]/.test(params.filename)) return new Response('Not found',{status:404});
-    await ensureTable();
-    const [row] = await sql()`select mime,data from ahoc_demo_media_bytes where filename=${params.filename}`;
+    const row = await storedMedia(params.filename);
     if(!row) return new Response('Not found',{status:404});
     return new Response(new Uint8Array(row.data), {headers:{'Content-Type':row.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
   },

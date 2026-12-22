@@ -13,7 +13,7 @@ export async function Statement() {
 
   return (
     <section className="bg-maroon text-paper">
-      <div className="mx-auto grid max-w-shell items-center gap-[clamp(30px,5vw,70px)] px-5 py-[clamp(56px,8vw,110px)] sm:px-10 lg:grid-cols-[1.1fr_0.9fr]">
+      <div data-ahoc-design="section" className="mx-auto grid max-w-shell items-center gap-[clamp(30px,5vw,70px)] px-5 py-[clamp(56px,8vw,110px)] sm:px-10 lg:grid-cols-[1.1fr_0.9fr]">
         <div>
           <div className="mb-5 text-xs font-extrabold uppercase tracking-[0.2em] text-gold">
             {t('kicker')}

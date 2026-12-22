@@ -19,7 +19,7 @@ export function PageShell({
 }) {
   const t=useTranslations('common');
   return (
-    <div className="mx-auto max-w-shell px-5 py-[clamp(48px,7vw,96px)] sm:px-10">
+    <div data-ahoc-design="page-shell" className="mx-auto max-w-shell px-5 py-[clamp(48px,7vw,96px)] sm:px-10">
       <header className="border-b border-line pb-8">
         {eyebrow ? (
           <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-maroon">{eyebrow}</p>

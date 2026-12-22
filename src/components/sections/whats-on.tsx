@@ -28,7 +28,7 @@ export async function WhatsOn() {
   const cms = [...onView, ...upcoming].slice(0, 3);
 
   return (
-    <section className="px-5 py-[clamp(56px,8vw,110px)] sm:px-10">
+    <section data-ahoc-design="section" className="px-5 py-[clamp(56px,8vw,110px)] sm:px-10">
       <div className="mx-auto max-w-shell">
         <SectionHead
           kicker={t('kicker')}
@@ -40,7 +40,7 @@ export async function WhatsOn() {
           // invented exhibitions that read as real programming.
           <p className="max-w-prose text-ink/70">{t('empty')}</p>
         ) : (
-          <div className="grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
+          <div data-ahoc-design="events-grid" className="grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
             {cms.map((e) => (
                 <EventCard
                   key={e._id}

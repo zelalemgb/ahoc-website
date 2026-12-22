@@ -3,17 +3,23 @@ import { getPayload } from 'payload';
 import config from '@payload-config';
 import { cmsReady,cmsUser } from './content';
 import { previewTarget } from '@/agent/preview';
+import {requestSiteKind} from './site-host';
+import {publicSiteIsLive} from './public-site';
 
 /** Only overlay known translation leaf keys, and only for authenticated staging. */
 export async function cmsMessages<T extends object>(original:T,locale:'en'|'am'):Promise<T>{
  if(!cmsReady())return original;
  try{
-  const u=await cmsUser();if(!u)return original;
+  const kind=await requestSiteKind();
+  const publicHost=kind==='public';
+  if(publicHost&&!await publicSiteIsLive())return original;
+  const u=publicHost?null:kind==='staff'?await cmsUser():null;
+  if(!publicHost&&!u)return original;
   const p=await getPayload({config});
   const docs=await p.find({collection:'site-copy',locale,draft:false,where:{_status:{equals:'published'}},overrideAccess:true,limit:500,depth:0});
   if(!docs.docs.length)return original;
   const result=structuredClone(original) as Record<string,unknown>;
-  const preview=await previewTarget(String(u.id));
+  const preview=u?await previewTarget(String(u.id)):null;
   let records=docs.docs;
   if(preview?.collection==='site-copy'&&preview.id&&preview.locale===locale){const d=await p.findByID({collection:'site-copy',id:preview.id,draft:true,locale,depth:0,overrideAccess:true});if(d.updatedAt===preview.updatedAt)records=[...records.filter(r=>r.id!==d.id),d];}
   for(const doc of records){

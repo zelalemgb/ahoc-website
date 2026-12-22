@@ -28,7 +28,10 @@ const users:CollectionConfig={
  access:{create:owner,read:({req})=>owner({req})|| (req.user?{id:{equals:req.user.id}}:false),update:owner,delete:()=>false},
  fields:[{name:'name',type:'text'},{name:'role',type:'select',options:['owner','publisher','editor'],defaultValue:'editor',required:true,access:{update:({req})=>(req.user as {role?:string}|null)?.role==='owner'}}],
 };
-const media:CollectionConfig={slug:'media',trash:true,upload:{mimeTypes:['image/jpeg','image/png','image/webp'],disableLocalStorage:true},access:{read:stageRead,create:canEdit,update:canEdit,delete:trashAccess},fields:[{name:'alt',type:'text',localized:true,required:true},{name:'sourceKey',type:'text',unique:true,admin:{hidden:true},access:{update:()=>false}}]};
+const media:CollectionConfig={slug:'media',trash:true,admin:{description:'Replace published images by uploading a new asset and selecting it in the document draft. Existing file bytes are immutable.'},hooks:{beforeChange:[({data,originalDoc,operation,req})=>{
+  if(operation==='update'&&(req.file||(data.filename!==undefined&&originalDoc?.filename!==data.filename)))throw new Error('Upload a new asset to replace this image. Existing file bytes are immutable.');
+  return data;
+}]},upload:{mimeTypes:['image/jpeg','image/png','image/webp'],disableLocalStorage:true},access:{read:stageRead,create:canEdit,update:canEdit,delete:trashAccess},fields:[{name:'alt',type:'text',localized:true,required:true},{name:'sourceKey',type:'text',unique:true,admin:{hidden:true},access:{update:()=>false}}]};
 const events:CollectionConfig={
  slug:'events',trash:true,admin:{useAsTitle:'title'},versions,access:{read:stageRead,create:canEdit,update:canUpdate,delete:trashAccess},hooks:contentHooks,
  fields:[title,slug,{name:'category',type:'select',options:['exhibition','screening','performance','talk','workshop'],required:true},

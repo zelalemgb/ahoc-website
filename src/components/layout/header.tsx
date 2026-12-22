@@ -21,10 +21,10 @@ export function Header({settings,pages=[]}:{settings?:SiteSettings|null;pages?:P
 
   return (
     <header className="sticky top-0 z-50 border-b border-line bg-paper/90 backdrop-blur">
-      <div className="mx-auto flex max-w-shell items-center justify-between gap-6 px-5 py-4 sm:px-10">
+      <div data-ahoc-design="header-inner" className="mx-auto flex max-w-shell items-center justify-between gap-6 px-5 py-4 sm:px-10">
         <Logo image={settings?.websiteLogo}/>
 
-        <nav className="hidden items-center gap-8 text-sm font-bold lg:flex">
+        <nav data-ahoc-design="navigation" className="hidden items-center gap-8 text-sm font-bold lg:flex">
           {[...nav,...extra].map((item) => (
             <Link
               key={item.key}

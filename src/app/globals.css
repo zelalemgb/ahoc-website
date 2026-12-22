@@ -37,3 +37,40 @@
     color: var(--color-paper);
   }
 }
+
+/* Trusted renderer for the bounded staff design-token contract.
+ * Candidate values come from the authenticated, validated revision ledger.
+ * Deliberately no arbitrary style snippets, selectors, remote URLs or scripts. */
+[data-ahoc-design="hero-card"] {
+  padding: var(--ahoc-hero-card-padding-mobile, 32px);
+  padding-bottom: max(16px, calc(var(--ahoc-hero-card-padding-mobile, 32px) - 4px));
+  max-width: min(var(--ahoc-hero-card-width, 440px), calc(100% - 40px));
+}
+[data-ahoc-design="hero-title"] {
+  font-size: clamp(var(--ahoc-hero-title-min, 38px), 5vw, var(--ahoc-hero-title-max, 60px));
+  overflow-wrap: anywhere;
+}
+@media (min-width:640px) {
+  [data-ahoc-design="hero-card"] {
+    padding: var(--ahoc-hero-card-padding-desktop, 32px);
+    padding-bottom: calc(var(--ahoc-hero-card-padding-desktop, 32px) - 4px);
+    max-width: min(var(--ahoc-hero-card-width, 440px), calc(100% - 80px));
+  }
+}
+[data-ahoc-design="section"] {
+  padding-block: clamp(var(--ahoc-section-space-min, 56px), 8vw, var(--ahoc-section-space-max, 110px));
+}
+[data-ahoc-design="section-heading"] {
+  margin-bottom: var(--ahoc-section-heading-gap, 40px);
+}
+[data-ahoc-design="section-title"] {
+  font-size: clamp(var(--ahoc-section-title-min, 28px), 3.6vw, var(--ahoc-section-title-max, 46px));
+  overflow-wrap: anywhere;
+}
+[data-ahoc-design="spaces-grid"] { gap: var(--ahoc-spaces-grid-gap, 20px); }
+[data-ahoc-design="events-grid"] { gap: var(--ahoc-events-grid-gap, 28px); }
+[data-ahoc-design="header-inner"] { padding-block: var(--ahoc-header-padding-y, 16px); }
+[data-ahoc-design="navigation"] { gap: var(--ahoc-navigation-gap, 32px); }
+[data-ahoc-design="page-shell"] {
+  padding-block: clamp(var(--ahoc-page-space-min, 48px), 7vw, var(--ahoc-page-space-max, 96px));
+}
