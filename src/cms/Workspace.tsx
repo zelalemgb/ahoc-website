@@ -3,6 +3,7 @@
 import { useCallback,useEffect,useRef,useState } from 'react';
 import { DesignReleasePanel } from './DesignReleasePanel';
 import { PublicLaunchControl } from './PublicLaunchControl';
+import { SectionEditor } from './SectionEditor';
 import './workspace.css';
 
 type Draft={collection:'events'|'stories';title:string;slug:string;category:string|null;startDate:string|null;endDate:string|null;publishedAt:string|null;venue:string|null;summary:string|null;body:string|null;locale:string};
@@ -37,7 +38,7 @@ export function Workspace(){
  const [previewId,setPreviewId]=useState<string|null>(null),[previewLoaded,setPreviewLoaded]=useState(false),[previewStatus,setPreviewStatus]=useState('');
  const [autoCodeId,setAutoCodeId]=useState<string|undefined>(),[candidateActive,setCandidateActive]=useState(false),[mobileTab,setMobileTab]=useState<'chat'|'preview'>('chat');
  const [details,setDetails]=useState(false),[expanded,setExpanded]=useState(true),[toolsOpen,setToolsOpen]=useState(false),[chatWidth,setChatWidth]=useState(400);
- const transcript=useRef<HTMLDivElement>(null),iframe=useRef<HTMLIFrameElement>(null),composer=useRef<HTMLTextAreaElement>(null),frameBox=useRef<HTMLDivElement>(null);
+ const transcript=useRef<HTMLDivElement>(null),iframe=useRef<HTMLIFrameElement>(null),composer=useRef<HTMLTextAreaElement>(null),frameBox=useRef<HTMLDivElement>(null),contentReturn=useRef<HTMLButtonElement>(null);
  const [frameFit,setFrameFit]=useState({scale:1,height:650});
  const seenAuto=useRef(new Set<string>()),polling=useRef(false),isMounted=useRef(true),latest=useRef<Job|null>(null),previewRef=useRef<string|null>(null);
  const updateBalance=useCallback((d:{balanceCents?:number})=>{if(typeof d.balanceCents==='number')setWallet(w=>w?{...w,balanceCents:d.balanceCents!}:w)},[]);
@@ -141,9 +142,9 @@ export function Workspace(){
  const canPublish=previewJob?.state==='applied'&&previewId===previewJob.id&&previewLoaded&&!busy;
  const draft=current?.result?.draft;const settings=current?.result?.settings;const textEdit=current?.result?.textEdit;
  return <section className={'ahoc-workspace'+(expanded?' ahoc-workspace--expanded':'')} aria-label="AHOC website workspace">
-  <header className="ahoc-workspace__top"><div className="ahoc-brand"><span className="ahoc-brand__symbol" aria-hidden="true">A</span><div><strong>Website studio</strong><small>Addis House of Culture</small></div></div><div className="ahoc-top-actions"><button className="ahoc-dashboard-btn" onClick={()=>setExpanded(v=>!v)}>{expanded?"Manage content":"Open studio"}</button><span className="ahoc-credit" title="Shared agent allowance">{wallet?'$'+(wallet.balanceCents/100).toFixed(2):'…'} <span>credit</span></span></div></header>
-  <nav className="ahoc-mobile-tabs" aria-label="Workspace panels"><button aria-pressed={mobileTab==='chat'} onClick={()=>setMobileTab('chat')}>Conversation</button><button aria-pressed={mobileTab==='preview'} onClick={()=>setMobileTab('preview')}>Website preview</button></nav>
-  <div className="ahoc-workspace__grid" style={{"--ahoc-chat-width":chatWidth+"px"} as React.CSSProperties} data-mobile-tab={mobileTab}>
+  <header className="ahoc-workspace__top"><div className="ahoc-brand"><span className="ahoc-brand__symbol" aria-hidden="true">A</span><div><strong>Website studio</strong><small>Addis House of Culture</small></div></div><div className="ahoc-top-actions"><button className="ahoc-dashboard-btn" onClick={()=>{if(expanded)setExpanded(false);else contentReturn.current?.click()}}>{expanded?"Manage content":"Open studio"}</button><span className="ahoc-credit" title="Shared agent allowance">{wallet?'$'+(wallet.balanceCents/100).toFixed(2):'…'} <span>credit</span></span></div></header>
+  <nav hidden={!expanded} className="ahoc-mobile-tabs" aria-label="Workspace panels"><button aria-pressed={mobileTab==='chat'} onClick={()=>setMobileTab('chat')}>Conversation</button><button aria-pressed={mobileTab==='preview'} onClick={()=>setMobileTab('preview')}>Website preview</button></nav>
+  <div hidden={!expanded} className="ahoc-workspace__grid" style={{"--ahoc-chat-width":chatWidth+"px"} as React.CSSProperties} data-mobile-tab={mobileTab}>
    <section className="ahoc-chat" aria-label="Website agent conversation">
     <div className="ahoc-panel-title"><span>Website agent</span><span className="ahoc-muted"><i className="ahoc-ready-dot" />{busy||running?'Working':wallet?.enabled?'Ready':'Editing available'}</span></div>
     <div className="ahoc-transcript" ref={transcript} role="log" aria-live="polite">
@@ -167,5 +168,6 @@ export function Workspace(){
     <details className="ahoc-launch"><summary>Public website & release settings</summary><PublicLaunchControl/></details>
    </section>
   </div>
+  <SectionEditor active={!expanded} returnButtonRef={contentReturn} onClose={()=>{setExpanded(true);reloadFrame()}}/>
  </section>
 }

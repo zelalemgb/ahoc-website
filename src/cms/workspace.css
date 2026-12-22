@@ -45,3 +45,4 @@ body:has(.ahoc-workspace--expanded) .nav-toggler,
 body:has(.ahoc-workspace--expanded) .app-header{visibility:hidden!important;pointer-events:none!important}
 .ahoc-top-actions .ahoc-dashboard-btn{white-space:nowrap}
 @media(max-width:420px){.ahoc-brand{gap:7px}.ahoc-brand strong{font-size:14px!important}.ahoc-top-actions{gap:5px}.ahoc-dashboard-btn{font-size:11px!important}}
+.ahoc-workspace__grid[hidden],.ahoc-mobile-tabs[hidden]{display:none!important}

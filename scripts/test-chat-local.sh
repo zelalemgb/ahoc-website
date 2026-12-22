@@ -19,5 +19,6 @@ kill -0 "$pg_pid";createdb -h 127.0.0.1 -p 55433 -U postgres -E UTF8 -T template
 node_modules/.bin/payload migrate;node_modules/.bin/payload run src/cms/seed-content.ts
 NODE_OPTIONS="--require=$PWD/tests/mock-agent-provider.cjs" node node_modules/next/dist/bin/next start --port 18082 --hostname 127.0.0.1 > "$work/next.log" 2>&1 & app_pid=$!
 for i in {1..90};do curl -sf --max-time 2 -H 'Host: public.test:18082' http://127.0.0.1:18082/coming-soon >/dev/null 2>&1 && break;sleep 1;done
+if [[ ${AHOC_SECTION_UAT:-0} == 1 ]]; then python tests/section-editor-uat.py || { tail -100 "$work/next.log"; exit 1; }; exit 0; fi
 if [[ ${AHOC_UAT_ONLY:-0} != 1 ]]; then python tests/chat-workspace-smoke.py || { tail -100 "$work/next.log"; exit 1; }; fi
 python tests/cms-uat.py || { tail -100 "$work/next.log"; exit 1; }
