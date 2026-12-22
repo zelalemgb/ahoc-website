@@ -12,7 +12,7 @@ const NAV = [
   { key: 'about', href: '/about' },
 ] as const;
 
-export function Header() {
+export function Header({ showStories = false }: { showStories?: boolean }) {
   const t = useTranslations('nav');
 
   return (
@@ -21,7 +21,7 @@ export function Header() {
         <Logo />
 
         <nav className="hidden items-center gap-8 text-sm font-bold lg:flex">
-          {NAV.map((item) => (
+          {[...NAV, ...(showStories ? [{key: "news", href: "/news"} as const] : [])].map((item) => (
             <Link
               key={item.key}
               href={item.href}

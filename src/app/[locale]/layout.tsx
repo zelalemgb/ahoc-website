@@ -6,6 +6,8 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Archivo, Archivo_Black, Noto_Sans_Ethiopic } from 'next/font/google';
 import { routing, isValidLocale } from '@/i18n/routing';
 import { Header } from '@/components/layout/header';
+import { sanityFetch } from '@/sanity/lib/fetch';
+import { SITE_SETTINGS_QUERY } from '@/sanity/lib/queries';
 import { Footer } from '@/components/layout/footer';
 
 const sans = Archivo({
@@ -69,6 +71,7 @@ export default async function LocaleLayout({
     notFound();
   }
   setRequestLocale(locale);
+  const settings = await sanityFetch<{showStoriesNavigation?: boolean} | null>({query: SITE_SETTINGS_QUERY, fallback: null});
 
   return (
     <html
@@ -77,7 +80,7 @@ export default async function LocaleLayout({
     >
       <body className="flex min-h-screen flex-col">
         <NextIntlClientProvider>
-          <Header />
+          <Header showStories={settings?.showStoriesNavigation === true}/>
           <main className="flex-1">{children}</main>
           <Footer />
         </NextIntlClientProvider>

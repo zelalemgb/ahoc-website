@@ -4,7 +4,7 @@ import { defineQuery } from 'next-sanity';
 
 export const SITE_SETTINGS_QUERY = defineQuery(`
   *[_type == "siteSettings"][0]{
-    title, tagline, description, socialLinks
+    title, tagline, description, socialLinks, homepageHero, showHomeEvents, showHomeSpaces, showStoriesNavigation
   }
 `);
 
@@ -68,3 +68,6 @@ export const SEARCH_QUERY = defineQuery(`
     _id, _type, title, slug, summary, excerpt
   }
 `);
+
+export const NEWS_QUERY = defineQuery(`*[_type == "newsPost" && publishedAt <= now()] | order(publishedAt desc)[0...100]{ _id, title, slug, publishedAt, excerpt, coverImage }`);
+export const NEWS_BY_SLUG_QUERY = defineQuery(`*[_type == "newsPost" && publishedAt <= now() && slug.current == $slug][0]{ title, publishedAt, excerpt, coverImage, body }`);

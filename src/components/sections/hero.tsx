@@ -3,7 +3,8 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import type { Image } from 'sanity';
 import { ButtonLink } from '@/components/ui/button';
 import { sanityFetch } from '@/sanity/lib/fetch';
-import { EVENTS_ON_VIEW_QUERY, EVENTS_UPCOMING_QUERY } from '@/sanity/lib/queries';
+import { urlForImage } from '@/sanity/lib/image';
+import { SITE_SETTINGS_QUERY, EVENTS_ON_VIEW_QUERY, EVENTS_UPCOMING_QUERY } from '@/sanity/lib/queries';
 
 type CmsEvent = {
   _id: string;
@@ -32,9 +33,10 @@ export async function Hero() {
   const locale = await getLocale();
   const t = await getTranslations('home');
 
-  const [onView, upcoming] = await Promise.all([
+  const [onView, upcoming, settings] = await Promise.all([
     sanityFetch<CmsEvent[]>({ query: EVENTS_ON_VIEW_QUERY, fallback: [] }),
     sanityFetch<CmsEvent[]>({ query: EVENTS_UPCOMING_QUERY, fallback: [] }),
+    sanityFetch<{homepageHero?: Image & {alt?: string}} | null>({query: SITE_SETTINGS_QUERY, fallback: null}),
   ]);
   const featured: CmsEvent | undefined = onView[0] ?? upcoming[0];
 
@@ -60,9 +62,9 @@ export async function Hero() {
           very large displays. Worth replacing with a true wide elevation shot
           when one is taken. */}
       <img
-        alt=""
+        alt={settings?.homepageHero?.alt ?? ""}
         className="absolute inset-0 h-full w-full object-cover"
-        src="/images/hero-exterior.jpg"
+        src={settings?.homepageHero?.asset ? urlForImage(settings.homepageHero).width(1600).url() : "/images/hero-exterior.jpg"}
         fetchPriority="high"
         decoding="async"
       />

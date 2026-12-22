@@ -1,3 +1,5 @@
+import { sanityFetch } from '@/sanity/lib/fetch';
+import { SITE_SETTINGS_QUERY } from '@/sanity/lib/queries';
 import { setRequestLocale } from 'next-intl/server';
 import { Hero } from '@/components/sections/hero';
 import { WhatsOn } from '@/components/sections/whats-on';
@@ -12,13 +14,14 @@ export default async function HomePage({
 }) {
   const { locale } = await params;
   setRequestLocale(locale);
+  const settings = await sanityFetch<{showHomeEvents?: boolean; showHomeSpaces?: boolean} | null>({query: SITE_SETTINGS_QUERY, fallback: null});
 
   return (
     <>
       <Hero />
-      <WhatsOn />
+      {settings?.showHomeEvents !== false && <WhatsOn />}
       <Statement />
-      <Spaces />
+      {settings?.showHomeSpaces !== false && <Spaces />}
       <VisitBand />
     </>
   );
