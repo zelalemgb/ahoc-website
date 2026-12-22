@@ -102,7 +102,7 @@ const dbURL=(process.env.AHOC_STAFF_STAGE_LOCK==='true'?(process.env.AHOC_CMS_DA
 export default buildConfig({
  routes:{admin:'/cms',api:'/api/cms'},
  admin:{user:'users',importMap:{baseDir:dirname,importMapFile:path.resolve(dirname,'app/(payload)/cms/importMap.js')},meta:{titleSuffix:' · AHOC Staff',robots:'noindex, nofollow'},
- components:{beforeDashboard:['/cms/Workspace#Workspace']}},
+ components:{beforeDashboard:['/cms/Workspace#Workspace'],beforeLogin:['/cms/StaffLoginBrand#StaffLoginBrand'],afterLogin:['/cms/StaffLoginBrand#StaffLoginFooter']}},
  collections:[users,...[events,stories,artists,spaces,pages,media,siteCopy].map(withSectionState)],globals:[settingsWithSectionState],
  localization:{locales:[{label:'English',code:'en'},{label:'Amharic',code:'am'}],defaultLocale:'en',fallback:true},
  editor:lexicalEditor(),sharp,
